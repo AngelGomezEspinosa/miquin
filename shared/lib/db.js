@@ -141,6 +141,11 @@ const DEFAULT_SETTINGS = {
   privacy: 'false',
   userName: '',
   anthropicKey: '',
+  // AI assistant: 'anthropic' (Claude) or 'local' (an OpenAI-compatible server such as Ollama or LM Studio)
+  aiProvider: 'anthropic',
+  localAiUrl: 'http://localhost:11434/v1',
+  localAiModel: '',
+  localAiKey: '',
   homeLayout: '',
   chartAbsolute: 'true',
 };
@@ -156,7 +161,13 @@ export function getSettings() {
     benchmark: out.benchmark,
     privacy: out.privacy === 'true',
     userName: out.userName,
-    hasAiKey: !!(out.anthropicKey || env('ANTHROPIC_API_KEY')),
+    hasAnthropicKey: !!(out.anthropicKey || env('ANTHROPIC_API_KEY')),
+    aiProvider: out.aiProvider === 'local' ? 'local' : 'anthropic',
+    localAiUrl: out.localAiUrl,
+    localAiModel: out.localAiModel,
+    hasLocalAiKey: !!out.localAiKey,
+    // The assistant is ready to use with the chosen provider.
+    hasAiKey: out.aiProvider === 'local' ? !!(out.localAiUrl && out.localAiModel) : !!(out.anthropicKey || env('ANTHROPIC_API_KEY')),
     homeLayout: out.homeLayout ? JSON.parse(out.homeLayout) : null,
   };
 }

@@ -362,6 +362,20 @@ export const EN = {
   'Ajuste de saldo': 'Balance adjustment',
   'Entre fondos de inversión el traspaso no tributa: el fondo de destino hereda el coste y la antigüedad': 'Between mutual funds a transfer is tax-free: the destination fund keeps the original cost and purchase dates',
 
+  // ---- local AI model ----
+  'Claude (Anthropic)': 'Claude (Anthropic)', 'Modelo local': 'Local model', 'URL del servidor': 'Server URL', 'Detectar modelos': 'Detect models',
+  'Clave de API': 'API key', '(opcional, casi nunca hace falta)': '(optional, rarely needed)', 'Conectando…': 'Connecting…', 'Modelo local guardado': 'Local model saved',
+  'p. ej. qwen3:8b': 'e.g. qwen3:8b', 'Elige tu modelo local': 'Choose your local model', 'Elige uno en el campo «Modelo».': 'Pick one in the "Model" field.',
+  'Indica el modelo (pulsa «Detectar modelos»)': 'Enter the model (click "Detect models")', 'Indica la URL del servidor, p. ej. http://localhost:11434/v1': 'Enter the server URL, e.g. http://localhost:11434/v1',
+  'El servidor responde, pero no tiene ningún modelo descargado.': 'The server responds, but has no models downloaded.', 'Elige el modelo local en Ajustes → Asistente IA.': 'Choose the local model in Settings → AI assistant.',
+  'Pega tu clave de API de Anthropic; se guarda solo en tu base de datos local y nunca se incluye en las copias de seguridad. Si ya tienes la variable de entorno': 'Paste your Anthropic API key; it is stored only in your local database and never included in backups. If you already have the environment variable',
+  'Usa un modelo que se ejecuta en tu ordenador: tus datos no salen de él y no tiene coste. Funciona con cualquier servidor compatible con la API de OpenAI.': 'Uses a model running on your computer: your data never leaves it and it is free. Works with any OpenAI-compatible server.',
+  'Indica en Ajustes la URL de tu servidor local (Ollama, LM Studio…) y el modelo que quieres usar.': 'Set the URL of your local server (Ollama, LM Studio…) and the model to use in Settings.',
+  'El asistente usa Claude. Añade tu clave en Ajustes (se guarda solo en tu equipo). El uso se factura en tu cuenta de Anthropic, normalmente unos céntimos por pregunta. También puedes usar un modelo local gratuito.': 'The assistant uses Claude. Add your key in Settings (it is stored only on your computer). Usage is billed to your Anthropic account, usually a few cents per question. You can also use a free local model.',
+  'Los modelos pequeños (3-4B) responden rápido pero razonan peor sobre números; con 8B o más los análisis son bastante mejores. El contexto debe admitir tu cartera: en Ollama, sube la longitud de contexto (p. ej.': 'Small models (3-4B) answer fast but reason worse about numbers; with 8B or more the analyses are much better. The context must fit your portfolio: in Ollama, raise the context length (e.g.',
+  '); en LM Studio, al cargar el modelo.': '); in LM Studio, when loading the model.',
+  'El modelo local tarda demasiado en responder. Prueba con un modelo más pequeño.': 'The local model is taking too long to answer. Try a smaller model.',
+
   // ---- leftovers found by the English check ----
   '1S': '1W', '1A': '1Y', '3A': '3Y', '5A': '5Y', 'TIR anual': 'Annual IRR', 'TIR': 'IRR', 'Máx': 'Max', 'de': 'of', 'del total de tu cartera': 'of your total portfolio', 'Rentabilidad (TTWROR)': 'Return (TTWROR)', 'Rentabilidad': 'Return',
   'Plusvalía latente': 'Unrealised gain', 'Color del mapa': 'Map colour', 'vía': 'via', 'directo': 'direct',
@@ -381,6 +395,9 @@ export const EN = {
 
 // Whole messages with variable parts (server warnings and notifications).
 export const EN_PATTERNS = [
+  [/^Conectado: (\d+) modelos disponibles\.$/, 'Connected: $1 models available.'],
+  [/^No se pudo conectar con el servidor local \((.+)\)\. ¿Está arrancado Ollama o LM Studio, con su servidor activado\?$/, 'Could not connect to the local server ($1). Is Ollama or LM Studio running with its server enabled?'],
+  [/^El servidor local respondió (\d+): (.*)$/s, 'The local server answered $1: $2'],
   [/^Importa automáticamente tu historial de operaciones\. Todo ocurre en tu (ordenador|móvil): tus datos de acceso no se envían a ningún sitio salvo al propio bróker\.$/,
     (m, where) => `Automatically import your trading history. Everything happens on your ${where === 'móvil' ? 'phone' : 'computer'}: your login details are not sent anywhere except to the broker itself.`],
   [/^(\d+) dividendos detectados automáticamente según tus posiciones \(marcados como «auto»\)\. Al registrar uno manual cerca de la misma fecha, el automático se sustituye\. Puedes desactivarlo en Ajustes\.$/,

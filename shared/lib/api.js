@@ -2,7 +2,7 @@
 // and the mobile app calls it in-process.
 import { db, getSettings, setSettings, tx, dataVersion, bumpVersion } from './db.js';
 import { search, refreshMarket, getAsset, decorateAsset, priceSeries, eventSeries, ensureAssetRow, fxSymbol, getLogo, fetchIntraday } from './market.js';
-import { chat, portfolioContext, describeError } from './ai.js';
+import { chat, portfolioContext, describeError, localModels } from './ai.js';
 import * as conn from '#connectors';
 import { compute, todayStr, addDays, makeLookup, computeRisk } from './analytics.js';
 import { washMonths, addMonths } from './tax.js';
@@ -103,6 +103,8 @@ route('PUT', '/api/settings', async (req) => {
   const b = await readBody(req);
   if (b.baseCurrency) b.baseCurrency = String(b.baseCurrency).toUpperCase().slice(0, 3);
   if (b.anthropicKey === undefined || b.anthropicKey === '********') delete b.anthropicKey;
+  if (b.localAiKey === undefined || b.localAiKey === '********') delete b.localAiKey;
+  if (b.localAiUrl) b.localAiUrl = String(b.localAiUrl).trim().replace(/[/]+$/, '');
   const layoutOnly = Object.keys(b).every((k) => ['homeLayout', 'privacy', 'chartAbsolute'].includes(k));
   setSettings(b);
   if (!layoutOnly) bumpVersion();
@@ -462,6 +464,11 @@ route('POST', '/api/ai/chat', async (req) => {
   } catch (e) {
     throw new HttpError(502, describeError(e));
   }
+});
+
+// Models offered by a local OpenAI-compatible server (Ollama, LM Studio…), to check the connection.
+route('GET', '/api/ai/local-models', async (req, p, q) => {
+  try { return await localModels(q.get('url') || getSettings().localAiUrl); } catch (e) { throw new HttpError(502, describeError(e)); }
 });
 
 // Intraday (1D) series for the selected portfolios, or for one asset
@@ -835,7 +842,7 @@ route('GET', '/api/export/transactions.csv', (req, p, q) => {
 route('GET', '/api/backup', () => {
   const data = {
     app: 'miquin', version: 1, exported: new Date().toISOString(),
-    settings: Object.fromEntries(db.prepare("SELECT key, value FROM settings WHERE key <> 'anthropicKey'").all().map((r) => [r.key, r.value])),
+    settings: Object.fromEntries(db.prepare("SELECT key, value FROM settings WHERE key NOT IN ('anthropicKey', 'localAiKey')").all().map((r) => [r.key, r.value])),
     portfolios: db.prepare('SELECT * FROM portfolios').all(),
     transactions: db.prepare('SELECT * FROM transactions').all(),
     assets: db.prepare('SELECT symbol, name, type, currency, exchange, isin, manual, sector, industry, country, user_type, user_sector, user_country, user_name, notes FROM assets').all(),
@@ -854,9 +861,9 @@ route('POST', '/api/restore', async (req) => {
   if (b.app !== 'miquin' || !Array.isArray(b.portfolios)) throw new HttpError(400, 'Archivo de copia no válido');
   tx(() => {
     db.exec('DELETE FROM transactions; DELETE FROM portfolios; DELETE FROM watchlist; DELETE FROM targets; DELETE FROM goals; DELETE FROM liabilities; DELETE FROM budget; DELETE FROM alerts;');
-    db.exec("DELETE FROM settings WHERE key <> 'anthropicKey'");
+    db.exec("DELETE FROM settings WHERE key NOT IN ('anthropicKey', 'localAiKey')");
     db.exec("DELETE FROM prices WHERE symbol IN (SELECT symbol FROM assets WHERE manual = 1); DELETE FROM assets WHERE manual = 1;");
-    for (const [k, v] of Object.entries(b.settings || {})) if (k !== 'anthropicKey') db.prepare('INSERT INTO settings(key, value) VALUES (?, ?)').run(k, v);
+    for (const [k, v] of Object.entries(b.settings || {})) if (k !== 'anthropicKey' && k !== 'localAiKey') db.prepare('INSERT INTO settings(key, value) VALUES (?, ?)').run(k, v);
     for (const p of b.portfolios) db.prepare('INSERT INTO portfolios(id, name, track_cash, color, created_at, abroad) VALUES (?, ?, ?, ?, ?, ?)').run(p.id, p.name, p.track_cash, p.color, p.created_at, p.abroad ? 1 : 0);
     for (const a of b.assets || []) {
       db.prepare(`INSERT INTO assets(symbol, name, type, currency, exchange, isin, manual, sector, industry, country, user_type, user_sector, user_country, user_name, notes)

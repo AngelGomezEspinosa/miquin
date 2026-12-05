@@ -1,6 +1,7 @@
-// AI financial assistant (Claude) with the user's portfolio as context.
+// AI financial assistant with the user's portfolio as context: Claude (Anthropic API) or a local model
+// served with an OpenAI-compatible API (Ollama, LM Studio, llama.cpp, vLLM…).
 import Anthropic from '@anthropic-ai/sdk';
-import { getSecret } from './db.js';
+import { getSecret, getSettings } from './db.js';
 
 const MODEL = 'claude-opus-5-5';
 
@@ -45,7 +46,11 @@ export function portfolioContext(o, extra = {}) {
   });
 }
 
+const systemText = (lang) => (lang === 'en' ? `${SYSTEM}
+- The user has the app in English: answer in English (the portfolio data keys are in Spanish).` : SYSTEM);
+
 export async function chat(messages, context, lang = 'es') {
+  if (getSettings().aiProvider === 'local') return chatLocal(messages, context, lang);
   const c = client();
   const resp = await c.beta.messages.create({
     model: MODEL,
@@ -54,8 +59,7 @@ export async function chat(messages, context, lang = 'es') {
     fallbacks: 'default',
     output_config: { effort: 'medium' },
     system: [
-      { type: 'text', text: lang === 'en' ? `${SYSTEM}
-- The user has the app in English: answer in English (the portfolio data keys are in Spanish).` : SYSTEM },
+      { type: 'text', text: systemText(lang) },
       { type: 'text', text: `Datos actuales de la cartera del usuario (JSON):\n${context}`, cache_control: { type: 'ephemeral' } },
     ],
     messages: messages.map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.content) })),
@@ -67,7 +71,63 @@ export async function chat(messages, context, lang = 'es') {
   return { text: text || '(sin respuesta)', model: resp.model, truncated: resp.stop_reason === 'max_tokens' };
 }
 
+// ---------------- local model (OpenAI-compatible API) ----------------
+class LocalAiError extends Error {}
+const localHeaders = () => {
+  const key = getSecret('localAiKey');
+  return { 'Content-Type': 'application/json', ...(key ? { Authorization: `Bearer ${key}` } : {}) };
+};
+async function localFetch(url, init, timeoutMs) {
+  let r;
+  try {
+    r = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+  } catch (e) {
+    if (e.name === 'TimeoutError') throw new LocalAiError('El modelo local tarda demasiado en responder. Prueba con un modelo más pequeño.');
+    throw new LocalAiError(`No se pudo conectar con el servidor local (${new URL(url).origin}). ¿Está arrancado Ollama o LM Studio, con su servidor activado?`);
+  }
+  if (!r.ok) {
+    const body = await r.text().catch(() => '');
+    let msg = body;
+    try { msg = JSON.parse(body).error?.message || JSON.parse(body).error || body; } catch {}
+    throw new LocalAiError(`El servidor local respondió ${r.status}: ${String(msg).slice(0, 300)}`);
+  }
+  return r.json();
+}
+
+/** Ids of the models a local server offers. */
+export async function localModels(base) {
+  if (!/^https?:\/\//i.test(base || '')) throw new LocalAiError('Indica la URL del servidor, p. ej. http://localhost:11434/v1');
+  const j = await localFetch(`${base.replace(/[/]+$/, '')}/models`, { headers: localHeaders() }, 15000);
+  return (j.data || j.models || []).map((m) => m.id || m.name).filter(Boolean);
+}
+
+async function chatLocal(messages, context, lang) {
+  const s = getSettings();
+  if (!s.localAiModel) throw new LocalAiError('Elige el modelo local en Ajustes → Asistente IA.');
+  const j = await localFetch(`${s.localAiUrl.replace(/[/]+$/, '')}/chat/completions`, {
+    method: 'POST',
+    headers: localHeaders(),
+    body: JSON.stringify({
+      model: s.localAiModel,
+      temperature: 0.3,
+      stream: false,
+      messages: [
+        { role: 'system', content: `${systemText(lang)}
+
+Datos actuales de la cartera del usuario (JSON):
+${context}` },
+        ...messages.map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.content) })),
+      ],
+    }),
+  }, 10 * 60 * 1000);
+  const choice = j.choices?.[0];
+  // Reasoning models (Qwen3, DeepSeek-R1…) may include their thinking inline: keep only the answer.
+  const text = String(choice?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').replace(/^[\s\S]*<\/think>/, '').trim();
+  return { text: text || '(sin respuesta)', model: j.model || s.localAiModel, truncated: choice?.finish_reason === 'length' };
+}
+
 export function describeError(e) {
+  if (e instanceof LocalAiError) return e.message;
   if (e instanceof Anthropic.AuthenticationError) return 'Clave de API de Anthropic no válida. Revísala en Ajustes.';
   if (e instanceof Anthropic.PermissionDeniedError) return 'La clave de API no tiene permiso para usar este modelo.';
   if (e instanceof Anthropic.RateLimitError) return 'Límite de peticiones alcanzado. Espera un momento y reintenta.';

@@ -29,10 +29,24 @@ export default async function settings(el, params, stale) {
       </div>
 
       <div class="card"><div class="card-head"><h3>Asistente IA</h3><span class="pill" style="color:${S.hasAiKey ? 'var(--green)' : 'var(--muted)'}">${S.hasAiKey ? 'Conectado' : 'Sin configurar'}</span></div>
-        <p class="muted small" style="margin-top:-4px">El asistente usa Claude (Anthropic). Pega tu clave de API; se guarda solo en tu base de datos local y nunca se incluye en las copias de seguridad. Si ya tienes la variable de entorno <code>ANTHROPIC_API_KEY</code>, no hace falta.</p>
-        <div class="row"><input type="password" id="aiKey" placeholder="${S.hasAiKey ? '•••••••• (configurada)' : 'sk-ant-…'}" style="flex:1" autocomplete="off">
-        <button class="btn primary" id="aiSave">Guardar clave</button>${S.hasAiKey ? '<button class="btn danger" id="aiDel">Quitar</button>' : ''}</div>
-        <p class="small dim" style="margin-bottom:0">Consigue una clave en console.anthropic.com. Cada pregunta cuesta normalmente unos céntimos.</p>
+        <div class="seg" id="aiProv" style="margin-bottom:12px"><button data-p="anthropic" class="${S.aiProvider === 'anthropic' ? 'on' : ''}">Claude (Anthropic)</button><button data-p="local" class="${S.aiProvider === 'local' ? 'on' : ''}">Modelo local</button></div>
+        <div id="aiAnthropic" ${S.aiProvider === 'local' ? 'hidden' : ''}>
+          <p class="muted small" style="margin-top:0">Pega tu clave de API de Anthropic; se guarda solo en tu base de datos local y nunca se incluye en las copias de seguridad. Si ya tienes la variable de entorno <code>ANTHROPIC_API_KEY</code>, no hace falta.</p>
+          <div class="row"><input type="password" id="aiKey" placeholder="${S.hasAnthropicKey ? '•••••••• (configurada)' : 'sk-ant-…'}" style="flex:1" autocomplete="off">
+          <button class="btn primary" id="aiSave">Guardar clave</button>${S.hasAnthropicKey ? '<button class="btn danger" id="aiDel">Quitar</button>' : ''}</div>
+          <p class="small dim" style="margin-bottom:0">Consigue una clave en console.anthropic.com. Cada pregunta cuesta normalmente unos céntimos.</p>
+        </div>
+        <div id="aiLocal" ${S.aiProvider === 'local' ? '' : 'hidden'}>
+          <p class="muted small" style="margin-top:0">Usa un modelo que se ejecuta en tu ordenador: tus datos no salen de él y no tiene coste. Funciona con cualquier servidor compatible con la API de OpenAI.</p>
+          <div class="form-grid">
+            <label class="field full">URL del servidor<input id="laUrl" value="${esc(S.localAiUrl || '')}" placeholder="http://localhost:11434/v1">
+              <span class="small"><button type="button" class="link-btn" data-laurl="http://localhost:11434/v1">Ollama</button> · <button type="button" class="link-btn" data-laurl="http://localhost:1234/v1">LM Studio</button> · <button type="button" class="link-btn" data-laurl="http://localhost:8080/v1">llama.cpp</button></span></label>
+            <label class="field full">Modelo<div class="row" style="gap:8px"><input id="laModel" list="laModels" value="${esc(S.localAiModel || '')}" placeholder="p. ej. qwen3:8b" style="flex:1"><datalist id="laModels"></datalist><button type="button" class="btn" id="laDetect">Detectar modelos</button></div><span class="small" id="laInfo"></span></label>
+            <label class="field full">Clave de API <span class="dim">(opcional, casi nunca hace falta)</span><input type="password" id="laKey" placeholder="${S.hasLocalAiKey ? '•••••••• (configurada)' : ''}" autocomplete="off"></label>
+          </div>
+          <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn primary" id="laSave">Guardar</button></div>
+          <p class="small dim" style="margin-bottom:0">Los modelos pequeños (3-4B) responden rápido pero razonan peor sobre números; con 8B o más los análisis son bastante mejores. El contexto debe admitir tu cartera: en Ollama, sube la longitud de contexto (p. ej. <code>OLLAMA_CONTEXT_LENGTH=16384</code>); en LM Studio, al cargar el modelo.</p>
+        </div>
       </div>
       <div class="card"><div class="card-head"><h3>Carteras</h3><button class="btn sm" id="pAdd">+ Nueva cartera</button></div>
         ${portfolios.map((p) => `<div class="list-item"><input type="color" value="${p.color || '#5b8def'}" data-pcolor="${p.id}" style="width:40px">
@@ -99,6 +113,32 @@ export default async function settings(el, params, stale) {
     state.settings = await api('/settings', { method: 'PUT', body: { anthropicKey: '' } });
     toast('Clave eliminada'); window.dispatchEvent(new Event('hashchange'));
   });
+  // AI provider: Claude or a local OpenAI-compatible model
+  el.querySelectorAll('#aiProv button').forEach((b) => b.onclick = async () => {
+    el.querySelectorAll('#aiProv button').forEach((x) => x.classList.toggle('on', x === b));
+    $('#aiAnthropic').hidden = b.dataset.p !== 'anthropic';
+    $('#aiLocal').hidden = b.dataset.p !== 'local';
+    state.settings = await api('/settings', { method: 'PUT', body: { aiProvider: b.dataset.p } });
+    el.querySelector('.card-head .pill')?.replaceWith(Object.assign(document.createElement('span'), { className: 'pill', textContent: state.settings.hasAiKey ? 'Conectado' : 'Sin configurar', style: `color:${state.settings.hasAiKey ? 'var(--green)' : 'var(--muted)'}` }));
+  });
+  el.querySelectorAll('[data-laurl]').forEach((b) => b.onclick = () => { $('#laUrl').value = b.dataset.laurl; $('#laInfo').textContent = ''; });
+  $('#laDetect').onclick = async () => {
+    $('#laInfo').innerHTML = '<span class="dim">Conectando…</span>';
+    try {
+      const models = await api('/ai/local-models?url=' + encodeURIComponent($('#laUrl').value.trim()));
+      $('#laModels').innerHTML = models.map((m) => `<option value="${esc(m)}">`).join('');
+      if (models.length && !models.includes($('#laModel').value)) $('#laModel').value = models[0];
+      $('#laInfo').innerHTML = models.length ? `<span class="pos">Conectado: ${models.length} modelos disponibles.</span> <span class="dim">Elige uno en el campo «Modelo».</span>` : '<span class="neg">El servidor responde, pero no tiene ningún modelo descargado.</span>';
+    } catch (e) { $('#laInfo').innerHTML = `<span class="neg">${esc(e.message)}</span>`; }
+  };
+  $('#laSave').onclick = async () => {
+    const body = { aiProvider: 'local', localAiUrl: $('#laUrl').value.trim(), localAiModel: $('#laModel').value.trim() };
+    if (!/^https?:\/\//i.test(body.localAiUrl)) return toast('Indica la URL del servidor, p. ej. http://localhost:11434/v1', 'err');
+    if (!body.localAiModel) return toast('Indica el modelo (pulsa «Detectar modelos»)', 'err');
+    if ($('#laKey').value) body.localAiKey = $('#laKey').value;
+    state.settings = await api('/settings', { method: 'PUT', body });
+    toast('Modelo local guardado', 'ok'); window.dispatchEvent(new Event('hashchange'));
+  };
 
   // portfolios
   const updPf = async (id, body) => { await api('/portfolios/' + id, { method: 'PUT', body }); invalidate(); window.dispatchEvent(new Event('data-changed')); };
