@@ -1,4 +1,4 @@
-import { state, api, loadOverview, money, pct, num, cls, colored, esc, loadingHTML, lineChart, barChart, downsample, MONTHS, emptyState, assetSearch, invalidate } from '../core.js';
+import { state, api, loadOverview, money, pct, num, cls, colored, esc, loadingHTML, lineChart, barChart, downsample, MONTHS, emptyState, assetSearch, invalidate, selectedIds } from '../core.js';
 import { sliceRange } from './dashboard.js';
 
 const BENCHMARKS = [
@@ -40,6 +40,10 @@ export default async function performance(el, params, stale) {
         <div><div class="muted small">Correlación</div><b>${num(b.correlation, 2)}</b></div>
         <div><div class="muted small">Tracking error</div><b>${pct(b.trackingError, { sign: false })}</b></div></div>` : ''}
     </div>
+
+    <div class="card" style="margin-top:18px"><div class="card-head"><h3>Comparativa con varios índices y carteras modelo</h3><span class="muted small">Elige hasta 6</span></div>
+      <div class="row" id="cmpPick" style="gap:6px;flex-wrap:wrap;margin-bottom:14px"></div>
+      <div id="cmpBody">${loadingHTML()}</div></div>
 
     <div class="grid g2" style="margin-top:18px">
       <div class="card"><div class="card-head"><h3>Rentabilidad por periodo</h3></div>
@@ -101,6 +105,8 @@ export default async function performance(el, params, stale) {
   drawCmp('max');
   el.querySelectorAll('#rSeg button').forEach((x) => x.onclick = () => drawCmp(x.dataset.r));
 
+  multiCompare(el.querySelector('#cmpPick'), el.querySelector('#cmpBody'), stale);
+
   // simulation
   {
     const sets = [S.values, S.invested];
@@ -137,4 +143,68 @@ export default async function performance(el, params, stale) {
   const contrib = [...o.holdings, ...o.closed].map((h) => ({ n: h.symbol.startsWith('M:') ? h.name : h.symbol, v: h.totalReturnBase })).sort((a, c) => c.v - a.v);
   el.querySelector('#contribBox').style.height = Math.max(200, contrib.length * 26 + 40) + 'px';
   barChart(el.querySelector('#contribChart'), { horizontal: true, labels: contrib.map((c) => c.n), datasets: [{ label: 'Retorno', data: contrib.map((c) => c.v), backgroundColor: contrib.map((c) => (c.v >= 0 ? '#22c58b' : '#f0566b')) }] });
+}
+
+// ---------------- several comparators at once ----------------
+const CMP_COLORS = ['#f5b142', '#3ccf7f', '#e86bd0', '#f2463d', '#5fc6b4', '#a77bff'];
+const MODEL_KEYS = [['model:100', '100 % acciones'], ['model:80', '80/20'], ['model:60', '60/40']];
+async function multiCompare(pick, box, stale) {
+  let sel = JSON.parse(localStorage.getItem('miquin.compareWith') || '["URTH","model:80"]');
+  const all = [...MODEL_KEYS.map(([k, n]) => [k, 'Modelo ' + n]), ...BENCHMARKS];
+  for (const k of sel) if (!all.some(([x]) => x === k)) all.push([k, k]);
+  const drawPick = () => {
+    pick.innerHTML = all.map(([k, n]) => `<button class="btn sm ${sel.includes(k) ? 'primary' : ''}" data-c="${esc(k)}">${esc(n)}</button>`).join('')
+      + '<div class="search-wrap" id="cmpAdd" style="width:220px"></div>';
+    pick.querySelectorAll('[data-c]').forEach((b) => b.onclick = () => {
+      const k = b.dataset.c;
+      sel = sel.includes(k) ? sel.filter((x) => x !== k) : [...sel, k].slice(-6);
+      localStorage.setItem('miquin.compareWith', JSON.stringify(sel));
+      drawPick(); load();
+    });
+    assetSearch(pick.querySelector('#cmpAdd'), { placeholder: '+ Otro índice o ETF…', onSelect: (x) => {
+      if (!all.some(([k]) => k === x.symbol)) all.push([x.symbol, x.name]);
+      if (!sel.includes(x.symbol)) sel = [...sel, x.symbol].slice(-6);
+      localStorage.setItem('miquin.compareWith', JSON.stringify(sel));
+      drawPick(); load();
+    } });
+  };
+  let chart, seq = 0;
+  const load = async () => {
+    const my = ++seq;
+    box.innerHTML = loadingHTML('Descargando cotizaciones…');
+    const ids = selectedIds();
+    const q = new URLSearchParams({ with: sel.join(',') });
+    if (ids.length) q.set('p', ids.join(','));
+    let r;
+    try { r = await api('/compare?' + q); } catch (e) { box.innerHTML = `<div class="empty small">${esc(e.message)}</div>`; return; }
+    if (stale() || my !== seq) return;
+    if (!r.portfolio) { box.innerHTML = '<div class="empty small">Sin datos suficientes</div>'; return; }
+    const cols = [{ name: 'Tu cartera', ...r.portfolio, mine: true }, ...r.comparators];
+    const ok = cols.filter((c) => !c.error);
+    const row = (label, f) => `<tr><td>${label}</td>${cols.map((c) => `<td class="r">${c.error ? '' : f(c)}</td>`).join('')}</tr>`;
+    box.innerHTML = `<div class="chart-box"><canvas id="mcChart2"></canvas></div>
+      <div class="table-wrap" style="margin-top:14px"><table><thead><tr><th></th>${cols.map((c) => `<th class="r">${esc(c.name)}${c.error ? `<div class="neg small">${esc(c.error)}</div>` : ''}</th>`).join('')}</tr></thead><tbody>
+      ${row('Año actual', (c) => `<span class="${cls(c.perf.YTD)}">${pct(c.perf.YTD)}</span>`)}
+      ${row('1 año', (c) => `<span class="${cls(c.perf['1Y'])}">${pct(c.perf['1Y'])}</span>`)}
+      ${row('3 años', (c) => `<span class="${cls(c.perf['3Y'])}">${pct(c.perf['3Y'])}</span>`)}
+      ${row('5 años', (c) => `<span class="${cls(c.perf['5Y'])}">${pct(c.perf['5Y'])}</span>`)}
+      ${row('Desde el inicio (TWR)', (c) => `<b class="${cls(c.perf.MAX)}">${pct(c.perf.MAX)}</b>`)}
+      ${row('Rentabilidad anualizada', (c) => pct(c.cagr))}
+      ${row('Volatilidad anual', (c) => pct(c.volatility, { sign: false }))}
+      ${row('Máxima caída', (c) => `<span class="neg">${pct(c.maxDrawdown)}</span>`)}
+      ${row('Coste anual (TER)', (c) => (c.ter ? pct(c.ter, { sign: false }) : c.mine ? '—' : '<span class="dim">índice</span>'))}
+      ${row('Valor hoy con tus mismas aportaciones', (c) => `<b>${money(c.final)}</b>`)}
+      ${row('Diferencia con tu cartera', (c) => (c.mine ? '' : `<span class="${cls(r.portfolio.final - c.final)}">${money(r.portfolio.final - c.final, null, { sign: true })}</span>`))}
+      </tbody></table></div>
+      <p class="small dim">Las carteras modelo usan ETFs de acumulación en euros (IWDA para acciones globales, EUNA para bonos globales cubiertos), se rebalancean a diario y descuentan su TER. Los índices (S&P 500, IBEX…) son de precio: no incluyen dividendos ni costes, así que salen algo por debajo de su rentabilidad real.</p>`;
+    const S = { dates: r.dates };
+    const d = downsample(S.dates, ok.map((c) => c.index.map((x) => x / c.index[0] - 1)));
+    chart?.destroy();
+    chart = lineChart(box.querySelector('#mcChart2'), {
+      labels: d.dates, legend: true, yFmt: (v) => pct(v, { digits: 1 }),
+      datasets: ok.map((c, i) => ({ label: c.name, data: d.arrays[i], color: c.mine ? '#5b8def' : CMP_COLORS[(i - 1) % CMP_COLORS.length], width: c.mine ? 2.2 : 1.4 })),
+    });
+  };
+  drawPick();
+  load();
 }

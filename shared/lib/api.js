@@ -4,7 +4,7 @@ import { db, getSettings, setSettings, tx, dataVersion, bumpVersion } from './db
 import { search, refreshMarket, getAsset, decorateAsset, priceSeries, eventSeries, ensureAssetRow, fxSymbol, getLogo, fetchIntraday } from './market.js';
 import { chat, portfolioContext, describeError } from './ai.js';
 import * as conn from '#connectors';
-import { compute, todayStr, addDays } from './analytics.js';
+import { compute, todayStr, addDays, makeLookup, computeRisk } from './analytics.js';
 import { washMonths, addMonths } from './tax.js';
 import { parseCSV, toCSV, mapTransactions } from './csv.js';
 
@@ -604,6 +604,80 @@ route('POST', '/api/tax/simulate-sale', async (req) => {
   if (!sale) throw new HttpError(400, 'No se pudo simular la venta');
   const months = washMonths(sale.type);
   return { ...sale, washMonths: months, washUntil: months ? addMonths(b.date, months) : null };
+});
+
+// ---------------- comparison with indices and model portfolios ----------------
+// Model portfolios with accumulating UCITS ETFs in EUR (prices include reinvested income) and their TER.
+const MODELS = {
+  'model:100': { name: 'Cartera modelo 100 % acciones', parts: [['IWDA.AS', 1]], ter: 0.002 },
+  'model:80': { name: 'Cartera modelo 80/20', parts: [['IWDA.AS', 0.8], ['EUNA.DE', 0.2]], ter: 0.8 * 0.002 + 0.2 * 0.001 },
+  'model:60': { name: 'Cartera modelo 60/40', parts: [['IWDA.AS', 0.6], ['EUNA.DE', 0.4]], ter: 0.6 * 0.002 + 0.4 * 0.001 },
+};
+const COMPARE_PERIODS = { '1Y': 365, '3Y': 365 * 3, '5Y': 365 * 5 };
+
+/**
+ * Daily index of a comparator over the portfolio dates (weights rebalanced daily, TER deducted daily), and the
+ * value it would have reached with the same contributions as the portfolio.
+ */
+function comparatorSeries(parts, ter, dates, flows) {
+  const comps = parts.map(([sym, w]) => {
+    const l = makeLookup(priceSeries(sym));
+    const rate = fxAt(getAsset(sym)?.currency);
+    return { w, at: (d) => { const p = l(d) ?? l.first; return p == null ? null : p * (rate ? rate(d) : 1); }, has: l.size > 0, from: l.size ? priceSeries(sym)[0][0] : null };
+  });
+  if (comps.some((c) => !c.has)) return null;
+  const index = [], value = [];
+  let idx = 1, units = 0;
+  for (let i = 0; i < dates.length; i++) {
+    if (i > 0) {
+      let r = 0;
+      for (const c of comps) { const a = c.at(dates[i - 1]), b = c.at(dates[i]); if (a && b) r += c.w * (b / a - 1); }
+      idx *= 1 + r - ter / 365;
+    }
+    units += flows[i] / idx;
+    if (units < 0) units = 0;
+    index.push(idx); value.push(units * idx);
+  }
+  return { index, value, dataFrom: comps.map((c) => c.from).sort().pop() };
+}
+function seriesStats(dates, index, rf) {
+  const n = dates.length, today = dates[n - 1];
+  const perf = {};
+  for (const [k, days] of Object.entries(COMPARE_PERIODS)) {
+    const from = addDays(today, -days);
+    const i0 = dates.findIndex((d) => d >= from);
+    perf[k] = dates[0] <= from && i0 > 0 ? index[n - 1] / index[i0 - 1] - 1 : null;
+  }
+  perf.YTD = (() => { const i0 = dates.findIndex((d) => d >= today.slice(0, 4) + '-01-01'); return i0 > 0 ? index[n - 1] / index[i0 - 1] - 1 : null; })();
+  perf.MAX = index[n - 1] / index[0] - 1;
+  const years = (Date.parse(today) - Date.parse(dates[0])) / (365.25 * 86400000);
+  const risk = computeRisk(dates, index, rf);
+  return { perf, cagr: years >= 1 ? Math.pow(index[n - 1] / index[0], 1 / years) - 1 : null, volatility: risk?.max?.volatility ?? null, maxDrawdown: risk?.maxDrawdown ?? null };
+}
+route('GET', '/api/compare', async (req, p, q) => {
+  const pids = q.get('p') ? q.get('p').split(',').map(Number).filter(Boolean) : null;
+  const keys = (q.get('with') || '').split(',').map((s) => s.trim()).filter(Boolean).slice(0, 6);
+  const first = db.prepare('SELECT MIN(date) AS d FROM transactions').get()?.d || addDays(todayStr(), -365);
+  const extra = {};
+  for (const k of keys) for (const [sym] of MODELS[k]?.parts || [[k]]) { ensureAssetRow(sym); extra[sym] = first; }
+  if (q.get('offline') !== '1') await ensureMarket(extra).catch(() => {});
+  const o = computeCached(pids, null);
+  const { dates, invested, twr, values } = o.series;
+  if (dates.length < 2) return { dates: [], portfolio: null, comparators: [] };
+  const flows = invested.map((v, i) => v - (i ? invested[i - 1] : 0));
+  const rf = getSettings().riskFreeRate / 100;
+  const comparators = keys.map((k) => {
+    const m = MODELS[k];
+    const a = m ? null : getAsset(k);
+    const s = comparatorSeries(m ? m.parts : [[k, 1]], m ? m.ter : 0, dates, flows);
+    if (!s) return { key: k, name: m?.name || a?.name || k, error: 'Sin datos de mercado' };
+    return { key: k, name: m?.name || a?.user_name || a?.name || k, model: !!m, ter: m ? m.ter : null, ...s, ...seriesStats(dates, s.index, rf), final: s.value[s.value.length - 1] };
+  });
+  return {
+    dates, models: Object.entries(MODELS).map(([key, m]) => ({ key, name: m.name, ter: m.ter, parts: m.parts })),
+    portfolio: { index: twr, value: values, ...seriesStats(dates, twr, rf), final: values[values.length - 1], ter: o.summary.weightedTer || null },
+    comparators,
+  };
 });
 
 // Watchlist
