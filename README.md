@@ -1,6 +1,6 @@
-# miquin — clon local de getquin con todo desbloqueado
+# miquin — gestor local de inversiones
 
-Aplicación web que corre en tu PC con el aspecto y las funciones de getquin (Free + Premium + Wealth).
+Aplicación web que corre en tu PC para seguir tus inversiones: carteras, rendimiento, dividendos, análisis, patrimonio y planificación.
 Tus datos se guardan solo en `data/miquin.db` (SQLite). Las cotizaciones, dividendos, perfiles y logos se descargan de fuentes públicas (Yahoo Finance, Financial Modeling Prep) y se guardan en caché.
 
 ## Estructura del proyecto

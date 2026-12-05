@@ -1,7 +1,7 @@
 {
   "name": "miquin",
   "version": "1.0.0",
-  "description": "Gestor local de inversiones estilo getquin con todas las funciones premium",
+  "description": "Gestor local de inversiones",
   "type": "module",
   "main": "web/server.js",
   "imports": {

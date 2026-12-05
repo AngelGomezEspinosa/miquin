@@ -59,7 +59,7 @@ function popover(anchor, html, cls = '') {
 function avatarMenu(btn) {
   const theme = document.documentElement.dataset.theme || 'dark';
   const el = popover(btn, `
-    <div style="padding:10px 10px 8px"><b>${esc(state.settings.userName || 'Mi cuenta')}</b><div class="small muted">Datos locales · todo desbloqueado</div></div>
+    <div style="padding:10px 10px 8px"><b>${esc(state.settings.userName || 'Mi cuenta')}</b><div class="small muted">Datos locales</div></div>
     <div class="sep"></div>
     <a href="#/connect">${ic('wallet')} Conectar bróker</a>
     <a href="#/transactions">${ic('arrow-right-left')} Transacciones</a>

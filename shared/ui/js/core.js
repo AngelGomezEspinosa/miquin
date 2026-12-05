@@ -69,7 +69,7 @@ export function money(v, cur, { sign = false, compact = false, digits } = {}) {
   return `<span class="money">${s}</span>`;
 }
 export const moneyPlain = (v, cur, o) => money(v, cur, o).replace(/<[^>]+>/g, '');
-/** getquin-style big amount: large integer part, small decimals and currency. */
+/** Big amount: large integer part, small decimals and currency. */
 export function bigMoney(v, cur, { cls = '', live = false } = {}) {
   cur ||= baseCur();
   if (v == null || !Number.isFinite(v)) return '<div class="bigval">—</div>';
@@ -125,7 +125,7 @@ export const SECTOR_LABEL = {
 export const TX_LABEL = { buy: 'Compra', sell: 'Venta', dividend: 'Dividendo', deposit: 'Depósito', withdrawal: 'Retirada', fee: 'Comisión', tax: 'Impuesto', interest: 'Interés', adjustment: 'Ajuste de efectivo' };
 export const label = (dim, k) => (dim === 'type' ? TYPE_PLURAL[k] || TYPE_LABEL[k] || k : dim === 'sector' ? SECTOR_LABEL[k] || k : k);
 
-// getquin-like blues & teals
+// Blues & teals
 export const PALETTE = ['#2541d8', '#4f72f0', '#5fc6b4', '#8aa4ff', '#1a2c9c', '#3aa3c2', '#9ee0cf', '#6b5cf0', '#c3d0ff', '#2d7f9c', '#f5b142', '#e86bd0', '#8fd14f', '#f2463d', '#94a3b8'];
 export const colorFor = (i) => PALETTE[i % PALETTE.length];
 export function hashColor(s) {
@@ -187,7 +187,7 @@ export function downsample(dates, arrays, max = 500) {
 }
 export const fmtLabel = (l) => (l?.length === 10 ? fdate(l) : l?.length === 16 ? l.slice(11) : l);
 
-// Draws the dotted baseline, a crosshair and the "Live" marker like getquin's charts.
+// Draws the dotted baseline, a crosshair and the "Live" marker.
 const gqPlugin = {
   id: 'gq',
   afterDatasetsDraw(chart, args, opts) {
@@ -218,7 +218,7 @@ const gqPlugin = {
     ctx.restore();
   },
 };
-/** Minimal getquin-style performance line. onHover(index|null) lets the page update its headline. */
+/** Minimal performance line. onHover(index|null) lets the page update its headline. */
 export function gqLine(canvas, { labels, values, compare, compareLabel, baseline, live = true, yFmt = (v) => moneyPlain(v), color, onHover, axis = false }) {
   const up = values.length ? values[values.length - 1] >= (baseline ?? values[0]) : true;
   const col = color || (up ? cssVar('--green') : cssVar('--red'));
