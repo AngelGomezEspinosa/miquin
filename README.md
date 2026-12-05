@@ -20,6 +20,10 @@ El código de `shared/` importa `#platform` y `#connectors`, que el campo `impor
 ## Arrancar
 Doble clic en **`web/miQuin.bat`** (o `npm start`). Se abre http://localhost:3737. Requiere Node.js 22.5 o superior.
 
+¿Solo quieres probarla? En la pantalla inicial pulsa «Carga una cartera de demo»: crea una cartera de ejemplo con datos reales de mercado que luego se quita desde Ajustes sin tocar tus datos.
+
+Desde Chrome o Edge se puede instalar como aplicación de escritorio (menú de la cuenta → «Instalar como aplicación»). La interfaz está en español y en inglés (Ajustes → Idioma).
+
 ## Conectar brókers (menú del avatar → «Conectar bróker»)
 - **Trade Republic**: número de móvil + PIN y confirmación en la app de Trade Republic. Descarga todo el historial (compras, ventas, dividendos, intereses, saveback, planes de ahorro, depósitos/retiradas, impuestos) mediante la librería de código abierto [pytr](https://github.com/pytr-org/pytr), que se instala sola la primera vez en `.venv-tr` (requiere Python 3.10+). El PIN no se guarda; la sesión sí (en `data/connectors`), para sincronizar luego sin volver a confirmar mientras siga activa.
 - **MyInvestor**: bloquea el acceso automatizado, así que se abre Chrome/Edge con su web oficial; inicias sesión tú y miquin lee tus inversiones y órdenes de esa sesión. Si no se reconocen órdenes, puedes importar tus posiciones actuales o el CSV de órdenes de cada fondo (Ajustes → Importar CSV).
@@ -32,9 +36,12 @@ Doble clic en **`web/miQuin.bat`** (o `npm start`). Se abre http://localhost:373
 - **Análisis**: distribución por tipo, sector (look-through de ETFs), región, país, divisa y cartera; exposición real a empresas a través de tus ETFs; concentración; costes de fondos (TER); puntuación; matriz de correlación.
 - **Dividendos**: detección automática, previsión 12 meses, calendario, rentabilidad y YoC, crecimiento, proyección hasta 40 años con reinversión.
 - **Patrimonio**: patrimonio neto (activos − deudas), deudas, flujo de caja con ingresos/gastos, tasa de ahorro e ingresos pasivos.
-- **Planificación**: objetivos con proyección y ahorro necesario, plan de jubilación con escenarios, simulador de interés compuesto.
+- **Planificación**: objetivos con proyección y ahorro necesario, plan de jubilación con escenarios y simulación Monte Carlo (probabilidad de que el dinero dure), simulador de interés compuesto.
 - **Asistente IA**: chat con Claude que conoce tu cartera (requiere tu clave de API de Anthropic en Ajustes; uso facturado en tu cuenta).
-- **Rendimiento, Transacciones, Rebalanceo, Informes fiscales, Watchlist** (menú del avatar), **notificaciones** (campana), modo privacidad, tema claro/oscuro.
+- **Rendimiento**: TWR, TIR, riesgo y comparativa con hasta 6 índices, ETFs o carteras modelo (100 % acciones, 80/20, 60/40 con su TER) usando tus mismas aportaciones.
+- **Informes fiscales** (fiscalidad española): ganancias y pérdidas por FIFO sobre todas las carteras, regla de los 2 meses (1 año en fondos no cotizados) con pérdidas diferidas, traspasos entre fondos sin tributar, y borrador para la Renta: rendimientos del capital mobiliario, deducción por doble imposición, compensación de pérdidas de los 4 años anteriores, cuota estimada del ahorro y aviso del Modelo 720/721 (marca en Ajustes las carteras de brókers extranjeros). Es orientativo: revisa siempre las cifras.
+- **Alertas**: de precio (desde la ficha de cada activo) y de desviación del rebalanceo; aparecen en la campana.
+- **Transacciones, Rebalanceo, Watchlist** (menú del avatar), **notificaciones** (campana), modo privacidad, tema claro/oscuro.
 - **Importar CSV**, exportar CSV y copia de seguridad/restauración (JSON) en Ajustes.
 
 Atajo: pulsa `/` para buscar un activo.
