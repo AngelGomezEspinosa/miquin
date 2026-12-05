@@ -458,7 +458,7 @@ route('POST', '/api/ai/chat', async (req) => {
   const goals = db.prepare('SELECT name, kind, target, target_date, monthly, expected_return FROM goals').all();
   const liabilities = db.prepare('SELECT name, type, balance, currency, interest_rate FROM liabilities').all();
   try {
-    return await chat(b.messages.slice(-30), portfolioContext(o, { objetivos: goals, deudas: liabilities }));
+    return await chat(b.messages.slice(-30), portfolioContext(o, { objetivos: goals, deudas: liabilities }), b.lang === 'en' ? 'en' : 'es');
   } catch (e) {
     throw new HttpError(502, describeError(e));
   }

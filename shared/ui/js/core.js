@@ -1,4 +1,6 @@
 // Shared state, API client, formatting, charts and UI helpers.
+import { LOCALE, LANG, tr } from './i18n.js';
+export { LANG, tr };
 
 export const state = {
   settings: null,
@@ -52,7 +54,7 @@ export const invalidate = () => { state.overview = null; };
 const nfCache = new Map();
 const nf = (opts) => {
   const k = JSON.stringify(opts);
-  if (!nfCache.has(k)) nfCache.set(k, new Intl.NumberFormat('es-ES', opts));
+  if (!nfCache.has(k)) nfCache.set(k, new Intl.NumberFormat(LOCALE, opts));
   return nfCache.get(k);
 };
 export const baseCur = () => state.settings?.baseCurrency || 'EUR';
@@ -101,7 +103,7 @@ export function chg(p, abs, { cur, onlyPct = false } = {}) {
   return `<span class="chg ${cls(p)}">${arrow ? ic(arrow) : ''}${pctTxt}${!onlyPct && abs != null ? `&nbsp;(${money(abs, cur, { sign: true })})` : ''}</span>`;
 }
 export const fdate = (s) => (s ? s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) : '—');
-export const fdateLong = (s) => (s ? new Date(s + 'T12:00:00').toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
+export const fdateLong = (s) => (s ? new Date(s + 'T12:00:00').toLocaleDateString(LOCALE, { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
 export const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const MONTHS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
@@ -172,6 +174,12 @@ export function chartTheme() {
   Chart.defaults.animation = false;
 }
 export function makeChart(canvas, config) {
+  // Charts draw on a canvas, outside the page text that is translated automatically.
+  if (LANG !== 'es') {
+    const d = config.data || {};
+    if (Array.isArray(d.labels)) d.labels = d.labels.map((l) => (typeof l === 'string' ? tr(l) : l));
+    for (const ds of d.datasets || []) if (typeof ds.label === 'string') ds.label = tr(ds.label);
+  }
   const c = new Chart(canvas, config);
   charts.add(c);
   return c;

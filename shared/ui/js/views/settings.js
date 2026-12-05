@@ -1,4 +1,5 @@
-import { state, api, esc, toast, invalidate, modal, confirmDialog, TYPE_LABEL, ASSET_TYPES, TX_LABEL, fdate, num, openTxForm, chartTheme } from '../core.js';
+import { state, api, esc, toast, invalidate, modal, confirmDialog, TYPE_LABEL, ASSET_TYPES, TX_LABEL, fdate, num, openTxForm, chartTheme, LANG } from '../core.js';
+import { setLang } from '../i18n.js';
 import { loadDemo } from './dashboard.js';
 
 const CURRENCIES = ['EUR', 'USD', 'GBP', 'CHF', 'MXN', 'ARS', 'COP', 'CLP', 'PEN', 'BRL', 'CAD', 'AUD', 'JPY', 'SEK', 'NOK', 'DKK', 'PLN'];
@@ -16,6 +17,7 @@ export default async function settings(el, params, stale) {
       <div class="card"><div class="card-head"><h3>General</h3></div>
         <div class="form-grid">
           <label class="field">Divisa base<select id="sCur">${CURRENCIES.map((c) => `<option ${c === S.baseCurrency ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+          <label class="field">Idioma / Language<select id="sLang" data-noi18n><option value="es" ${LANG === 'es' ? 'selected' : ''}>Español</option><option value="en" ${LANG === 'en' ? 'selected' : ''}>English</option></select></label>
           <label class="field">Tema<select id="sTheme"><option value="dark" ${theme === 'dark' ? 'selected' : ''}>Oscuro</option><option value="light" ${theme === 'light' ? 'selected' : ''}>Claro</option></select></label>
           <label class="field">Retención por defecto en dividendos (%)<input type="number" step="0.1" id="sWht" value="${S.withholdingTax}"></label>
           <label class="field">Tasa libre de riesgo (%)<input type="number" step="0.1" id="sRf" value="${S.riskFreeRate}"></label>
@@ -71,6 +73,7 @@ export default async function settings(el, params, stale) {
     </div>`;
 
   const $ = (s) => el.querySelector(s);
+  $('#sLang').onchange = (e) => setLang(e.target.value);
   $('#sSave').onclick = async () => {
     state.settings = await api('/settings', { method: 'PUT', body: {
       baseCurrency: $('#sCur').value, withholdingTax: $('#sWht').value, riskFreeRate: $('#sRf').value,

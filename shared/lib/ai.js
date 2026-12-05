@@ -45,7 +45,7 @@ export function portfolioContext(o, extra = {}) {
   });
 }
 
-export async function chat(messages, context) {
+export async function chat(messages, context, lang = 'es') {
   const c = client();
   const resp = await c.beta.messages.create({
     model: MODEL,
@@ -54,7 +54,8 @@ export async function chat(messages, context) {
     fallbacks: 'default',
     output_config: { effort: 'medium' },
     system: [
-      { type: 'text', text: SYSTEM },
+      { type: 'text', text: lang === 'en' ? `${SYSTEM}
+- The user has the app in English: answer in English (the portfolio data keys are in Spanish).` : SYSTEM },
       { type: 'text', text: `Datos actuales de la cartera del usuario (JSON):\n${context}`, cache_control: { type: 'ephemeral' } },
     ],
     messages: messages.map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.content) })),

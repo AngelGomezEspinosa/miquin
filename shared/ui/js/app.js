@@ -1,4 +1,5 @@
-import { state, api, chartTheme, destroyCharts, esc, invalidate, loadOverview, openTxForm, assetSearch, toast, ic, fdateLong, logo } from './core.js';
+import { state, api, chartTheme, destroyCharts, esc, invalidate, loadOverview, openTxForm, assetSearch, toast, ic, fdateLong, logo, LANG } from './core.js';
+import { startTranslation, setLang } from './i18n.js';
 import dashboard from './views/dashboard.js';
 import transactions from './views/transactions.js';
 import performance from './views/performance.js';
@@ -73,7 +74,9 @@ function avatarMenu(btn) {
     <button id="mTheme">${ic(theme === 'dark' ? 'sun' : 'moon')} Tema ${theme === 'dark' ? 'claro' : 'oscuro'}</button>
     <button id="mRefresh">${ic('refresh-cw')} Actualizar cotizaciones</button>
     ${installPrompt ? `<button id="mInstall">${ic('download')} Instalar como aplicación</button>` : ''}
-    <a href="#/settings">${ic('settings')} Ajustes e importación</a>`);
+    <a href="#/settings">${ic('settings')} Ajustes e importación</a>
+    <button id="mLang" data-noi18n>${ic('circle-user')} ${LANG === 'en' ? 'Español' : 'English'}</button>`);
+  el.querySelector('#mLang').onclick = () => setLang(LANG === 'en' ? 'es' : 'en');
   el.querySelectorAll('a').forEach((a) => a.addEventListener('click', closePops));
   el.querySelector('#mPrivacy').onclick = async () => { await togglePrivacy(); closePops(); };
   el.querySelector('#mTheme').onclick = () => {
@@ -130,6 +133,7 @@ async function togglePrivacy() {
 export { togglePrivacy };
 
 async function init() {
+  startTranslation();
   chartTheme();
   try {
     [state.settings, state.portfolios] = await Promise.all([api('/settings'), api('/portfolios')]);

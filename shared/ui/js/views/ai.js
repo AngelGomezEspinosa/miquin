@@ -1,4 +1,4 @@
-import { state, api, esc, ic, markdown, toast } from '../core.js';
+import { state, api, esc, ic, markdown, toast, LANG, tr } from '../core.js';
 
 const SUGGESTIONS = [
   'Analiza mi cartera y dame una puntuación con puntos fuertes y débiles',
@@ -35,7 +35,7 @@ export default async function ai(el) {
           <h2 style="margin-bottom:6px">¿En qué te ayudo hoy?</h2><p class="muted" style="margin-top:0">Elige una sugerencia o escribe tu pregunta.</p>
           <div class="suggest" style="justify-content:center">${SUGGESTIONS.map((s, i) => `<button data-s="${i}">${esc(s)}</button>`).join('')}</div></div>`;
     if (pending) log.insertAdjacentHTML('beforeend', `<div class="msg assistant"><span class="ai-avatar">${ic('sparkles', 'sm')}</span><div class="body muted"><span class="spin">${ic('refresh-cw', 'sm')}</span> Analizando tu cartera…</div></div>`);
-    log.querySelectorAll('[data-s]').forEach((b) => b.onclick = () => send(SUGGESTIONS[+b.dataset.s]));
+    log.querySelectorAll('[data-s]').forEach((b) => b.onclick = () => send(tr(SUGGESTIONS[+b.dataset.s])));
     log.scrollTop = log.scrollHeight;
   };
   let busy = false;
@@ -47,7 +47,7 @@ export default async function ai(el) {
     messages.push({ role: 'user', content: text });
     draw(true);
     try {
-      const r = await api('/ai/chat', { method: 'POST', body: { messages } });
+      const r = await api('/ai/chat', { method: 'POST', body: { messages, lang: LANG } });
       messages.push({ role: 'assistant', content: r.text + (r.truncated ? '\n\n_(respuesta truncada)_' : '') });
       saveChat(messages);
     } catch (e) {
