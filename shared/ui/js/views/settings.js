@@ -1,9 +1,10 @@
 import { state, api, esc, toast, invalidate, modal, confirmDialog, TYPE_LABEL, ASSET_TYPES, TX_LABEL, fdate, num, openTxForm, chartTheme } from '../core.js';
+import { loadDemo } from './dashboard.js';
 
 const CURRENCIES = ['EUR', 'USD', 'GBP', 'CHF', 'MXN', 'ARS', 'COP', 'CLP', 'PEN', 'BRL', 'CAD', 'AUD', 'JPY', 'SEK', 'NOK', 'DKK', 'PLN'];
 
 export default async function settings(el, params, stale) {
-  const [assets, portfolios] = await Promise.all([api('/assets'), api('/portfolios')]);
+  const [assets, portfolios, demo] = await Promise.all([api('/assets'), api('/portfolios'), api('/demo')]);
   if (stale()) return;
   const S = state.settings;
   const manual = assets.filter((a) => a.manual);
@@ -63,6 +64,7 @@ export default async function settings(el, params, stale) {
           <a class="btn" href="/api/backup" download>⬇ Descargar copia de seguridad completa (JSON)</a>
           <label class="btn" style="text-align:center">⬆ Restaurar copia de seguridad<input type="file" id="restore" accept=".json" hidden></label>
           <hr style="border:0;border-top:1px solid var(--border);width:100%">
+          ${demo.loaded ? '<button class="btn" id="demoDel">Quitar la cartera de demo</button>' : '<button class="btn" id="demoAdd">Cargar cartera de demo</button>'}
           <button class="btn danger" id="reset">Borrar todos los datos</button>
         </div>
       </div>
@@ -183,6 +185,13 @@ export default async function settings(el, params, stale) {
       invalidate(); window.dispatchEvent(new Event('data-changed'));
     } catch (err) { toast(err.message, 'err'); }
   };
+  el.querySelector('#demoAdd')?.addEventListener('click', (e) => loadDemo(e.currentTarget));
+  el.querySelector('#demoDel')?.addEventListener('click', async () => {
+    if (!(await confirmDialog('Se borrará la cartera de demo y lo que creó (watchlist, objetivos, alerta). Tus datos no se tocan. ¿Continuar?', { ok: 'Quitar demo' }))) return;
+    await api('/demo', { method: 'DELETE' });
+    state.selected = []; localStorage.removeItem('miquin.selected');
+    toast('Demo quitada', 'ok'); invalidate(); window.dispatchEvent(new Event('data-changed'));
+  });
   $('#reset').onclick = async () => {
     if (!(await confirmDialog('Se borrarán todas las carteras, transacciones y la lista de seguimiento. Descarga antes una copia de seguridad. ¿Seguro?', { ok: 'Borrar todo' }))) return;
     await api('/reset', { method: 'POST', body: { confirm: 'BORRAR' } });

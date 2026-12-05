@@ -40,6 +40,18 @@ function layoutOf() {
   return { L: l.L, R: l.R, hidden: l.hidden || [] };
 }
 
+export async function loadDemo(btn) {
+  btn.disabled = true;
+  const label = btn.textContent;
+  btn.textContent = 'Descargando cotizaciones…';
+  try {
+    const r = await api('/demo', { method: 'POST' });
+    toast(`Demo cargada: ${r.transactions} movimientos`, 'ok');
+    state.selected = []; localStorage.removeItem('miquin.selected');
+    invalidate(); window.dispatchEvent(new Event('data-changed'));
+  } catch (e) { toast(e.message, 'err'); btn.disabled = false; btn.textContent = label; }
+}
+
 export default async function dashboard(el, params, stale) {
   el.innerHTML = loadingHTML('Cargando tu cartera…');
   const o = await loadOverview();
@@ -49,8 +61,10 @@ export default async function dashboard(el, params, stale) {
     el.innerHTML = `<div class="card empty" style="padding:70px 20px">
       <h2 style="margin-bottom:10px">Empieza a seguir tu patrimonio</h2>
       <p style="max-width:520px;margin:0 auto 22px">Añade tus compras o importa el historial de tu bróker. Calculamos rentabilidad, dividendos, distribución y mucho más automáticamente.</p>
-      <div class="row" style="justify-content:center"><button class="btn primary" id="e1">${ic('plus')} Añadir transacción</button><a class="btn" href="#/connect">${ic('wallet')} Conectar Trade Republic / MyInvestor</a><a class="btn" href="#/settings">${ic('upload')} Importar CSV</a></div></div>`;
+      <div class="row" style="justify-content:center"><button class="btn primary" id="e1">${ic('plus')} Añadir transacción</button><a class="btn" href="#/connect">${ic('wallet')} Conectar Trade Republic / MyInvestor</a><a class="btn" href="#/settings">${ic('upload')} Importar CSV</a></div>
+      <p class="small muted" style="margin:22px 0 0">¿Solo quieres echar un vistazo? <button class="link-btn" id="demo">Carga una cartera de demo</button> con datos reales de mercado; luego la quitas desde Ajustes.</p></div>`;
     el.querySelector('#e1').onclick = () => openTxForm();
+    el.querySelector('#demo').onclick = (e) => loadDemo(e.currentTarget);
     return;
   }
   const L = layoutOf();

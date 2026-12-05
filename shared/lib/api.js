@@ -6,6 +6,7 @@ import { chat, portfolioContext, describeError } from './ai.js';
 import * as conn from '#connectors';
 import { compute, todayStr, addDays, makeLookup, computeRisk } from './analytics.js';
 import { washMonths, addMonths } from './tax.js';
+import { createDemo, removeDemo, demoStatus } from './demo.js';
 import { parseCSV, toCSV, mapTransactions } from './csv.js';
 
 // ---------------- helpers ----------------
@@ -680,6 +681,13 @@ route('GET', '/api/compare', async (req, p, q) => {
   };
 });
 
+// Demo data
+route('GET', '/api/demo', () => demoStatus());
+route('POST', '/api/demo', async () => {
+  try { return await createDemo(); } catch (e) { throw new HttpError(e.status || 500, e.message); }
+});
+route('DELETE', '/api/demo', () => removeDemo());
+
 // Watchlist
 route('GET', '/api/watchlist', async () => {
   const syms = db.prepare('SELECT symbol FROM watchlist ORDER BY added_at').all().map((r) => r.symbol);
@@ -877,7 +885,7 @@ route('POST', '/api/restore', async (req) => {
 route('POST', '/api/reset', async (req) => {
   const b = await readBody(req);
   if (b.confirm !== 'BORRAR') throw new HttpError(400, 'Confirmación requerida');
-  db.exec('DELETE FROM transactions; DELETE FROM portfolios; DELETE FROM watchlist; DELETE FROM targets; DELETE FROM goals; DELETE FROM liabilities; DELETE FROM budget; DELETE FROM alerts;');
+  db.exec("DELETE FROM transactions; DELETE FROM portfolios; DELETE FROM watchlist; DELETE FROM targets; DELETE FROM goals; DELETE FROM liabilities; DELETE FROM budget; DELETE FROM alerts; DELETE FROM settings WHERE key = 'demo';");
   db.prepare('INSERT INTO portfolios(name, track_cash, color) VALUES (?, 0, ?)').run('Mi cartera', '#5b8def');
   bumpVersion();
   return { ok: true };
