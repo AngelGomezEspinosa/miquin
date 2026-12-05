@@ -35,9 +35,10 @@ export default async function settings(el, params, stale) {
         ${portfolios.map((p) => `<div class="list-item"><input type="color" value="${p.color || '#5b8def'}" data-pcolor="${p.id}" style="width:40px">
           <input value="${esc(p.name)}" data-pname="${p.id}" style="flex:1">
           <label class="check small" title="Registra depósitos/retiradas y lleva el saldo de efectivo"><input type="checkbox" data-pcash="${p.id}" ${p.track_cash ? 'checked' : ''}> Efectivo</label>
+          <label class="check small" title="Bróker o banco fuera de España: cuenta para el Modelo 720/721"><input type="checkbox" data-pabroad="${p.id}" ${p.abroad ? 'checked' : ''}> Extranjero</label>
           <span class="muted small nowrap">${p.tx_count} mov.</span>
           <button class="x-btn" data-pdel="${p.id}" title="Eliminar">✕</button></div>`).join('')}
-        <p class="small dim">Con «Efectivo» activado la rentabilidad se calcula sobre depósitos/retiradas y se incluye el saldo de caja. Sin él, cada compra cuenta como aportación.</p>
+        <p class="small dim">Con «Efectivo» activado la rentabilidad se calcula sobre depósitos/retiradas y se incluye el saldo de caja. Sin él, cada compra cuenta como aportación. Marca «Extranjero» si la cartera está en un bróker o banco de fuera de España (p. ej. Trade Republic, DEGIRO, Interactive Brokers): se usa para avisarte del Modelo 720/721.</p>
       </div>
     </div>
 
@@ -99,6 +100,7 @@ export default async function settings(el, params, stale) {
   el.querySelectorAll('[data-pname]').forEach((i) => i.onchange = () => updPf(i.dataset.pname, { name: i.value }));
   el.querySelectorAll('[data-pcolor]').forEach((i) => i.onchange = () => updPf(i.dataset.pcolor, { color: i.value }));
   el.querySelectorAll('[data-pcash]').forEach((i) => i.onchange = () => updPf(i.dataset.pcash, { track_cash: i.checked }));
+  el.querySelectorAll('[data-pabroad]').forEach((i) => i.onchange = () => updPf(i.dataset.pabroad, { abroad: i.checked }));
   el.querySelectorAll('[data-pdel]').forEach((b) => b.onclick = async () => {
     if (!(await confirmDialog('¿Eliminar la cartera y TODAS sus transacciones?'))) return;
     try { await api('/portfolios/' + b.dataset.pdel, { method: 'DELETE' }); invalidate(); window.dispatchEvent(new Event('data-changed')); } catch (e) { toast(e.message, 'err'); }

@@ -119,8 +119,8 @@ route('POST', '/api/portfolios', async (req) => {
 });
 route('PUT', '/api/portfolios/:id', async (req, { id }) => {
   const b = await readBody(req);
-  db.prepare('UPDATE portfolios SET name = COALESCE(?, name), track_cash = COALESCE(?, track_cash), color = COALESCE(?, color) WHERE id = ?')
-    .run(b.name ?? null, b.track_cash == null ? null : (b.track_cash ? 1 : 0), b.color ?? null, Number(id));
+  db.prepare('UPDATE portfolios SET name = COALESCE(?, name), track_cash = COALESCE(?, track_cash), color = COALESCE(?, color), abroad = COALESCE(?, abroad) WHERE id = ?')
+    .run(b.name ?? null, b.track_cash == null ? null : (b.track_cash ? 1 : 0), b.color ?? null, b.abroad == null ? null : (b.abroad ? 1 : 0), Number(id));
   bumpVersion();
   return { ok: true };
 });
@@ -711,7 +711,7 @@ route('POST', '/api/restore', async (req) => {
     db.exec("DELETE FROM settings WHERE key <> 'anthropicKey'");
     db.exec("DELETE FROM prices WHERE symbol IN (SELECT symbol FROM assets WHERE manual = 1); DELETE FROM assets WHERE manual = 1;");
     for (const [k, v] of Object.entries(b.settings || {})) if (k !== 'anthropicKey') db.prepare('INSERT INTO settings(key, value) VALUES (?, ?)').run(k, v);
-    for (const p of b.portfolios) db.prepare('INSERT INTO portfolios(id, name, track_cash, color, created_at) VALUES (?, ?, ?, ?, ?)').run(p.id, p.name, p.track_cash, p.color, p.created_at);
+    for (const p of b.portfolios) db.prepare('INSERT INTO portfolios(id, name, track_cash, color, created_at, abroad) VALUES (?, ?, ?, ?, ?, ?)').run(p.id, p.name, p.track_cash, p.color, p.created_at, p.abroad ? 1 : 0);
     for (const a of b.assets || []) {
       db.prepare(`INSERT INTO assets(symbol, name, type, currency, exchange, isin, manual, sector, industry, country, user_type, user_sector, user_country, user_name, notes)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(symbol) DO UPDATE SET user_type=excluded.user_type, user_sector=excluded.user_sector,

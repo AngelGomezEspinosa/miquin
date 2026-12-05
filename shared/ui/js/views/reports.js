@@ -38,6 +38,7 @@ export default async function reports(el, params, stale) {
         <div class="card kpi"><div class="l">Retenciones soportadas</div><div class="v">${money(y.dividendTaxes)}</div><div class="s muted">Útil para la deducción por doble imposición</div></div>
         <div class="card kpi"><div class="l">Comisiones e impuestos</div><div class="v">${money(y.fees + y.taxes)}</div><div class="s muted">Comisiones ${money(y.fees)} · Otros ${money(y.taxes)}</div></div>
       </div>
+      ${rentaCard(T.renta.find((r) => r.year === year), year === T.today.slice(0, 4), pf, names)}
       <div class="card" style="margin-top:18px"><div class="card-head"><h3>Ventas ${year}</h3><span class="muted small">${sells.length} operaciones · pulsa una para ver los lotes</span></div>
         ${sells.length ? `<div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Activo</th><th>Cartera</th><th class="r">Cantidad</th><th class="r">Valor transmisión</th><th class="r">Valor adquisición</th><th class="r">Gastos</th><th class="r">Resultado</th></tr></thead><tbody>
         ${sells.map((e, i) => `<tr class="click" data-sale="${i}"><td class="nowrap">${fdate(e.date)}</td><td>${assetCell(e.symbol, names[e.symbol] || e.symbol)}</td><td class="small">${esc(pf[e.portfolioId] || '')}</td><td class="r">${num(e.quantity, 6)}</td>
@@ -70,6 +71,57 @@ export default async function reports(el, params, stale) {
     { label: 'Impuestos', data: ys.map((y) => y.taxes), color: '#a77bff' },
     { label: 'Retenciones', data: ys.map((y) => y.dividendTaxes), color: '#f0566b' },
   ] });
+}
+
+const SECTION_LABEL = { acciones: 'Acciones cotizadas', iic: 'Fondos de inversión y ETFs (IIC)', cripto: 'Criptomonedas (otros elementos patrimoniales)', otros: 'Otros elementos patrimoniales' };
+const BLOCK_LABEL = { cuentas: 'Cuentas en el extranjero', valores: 'Valores, fondos y ETFs', inmuebles: 'Inmuebles', cripto: 'Criptomonedas (Modelo 721)' };
+
+function rentaCard(R, current, pf, names) {
+  if (!R) return '';
+  const line = (l, v, opts = {}) => `<div class="summary-line"><span>${l}</span><span class="mono ${opts.cls || ''}">${opts.raw ?? money(v, null, opts)}</span></div>`;
+  const rc = R.rcm;
+  const sections = Object.entries(R.gains).filter(([, g]) => g.count);
+  const m = R.m720;
+  return `<div class="card" style="margin-top:18px"><div class="card-head"><h3>Borrador para la Renta ${R.year}${current ? ' <span class="badge">año en curso, provisional</span>' : ''}</h3></div>
+    <p class="small muted" style="margin-top:-6px">Orientativo, para ayudarte a revisar el borrador de Hacienda. Comprueba siempre las cifras con tus documentos fiscales y, si tienes dudas, con un asesor.</p>
+    <div class="grid g2">
+      <div>
+        <h4 style="margin:6px 0 8px">Rendimientos del capital mobiliario</h4>
+        ${line('Dividendos de empresas españolas', rc.dividendsES)}
+        ${line('Dividendos extranjeros (bruto)', rc.dividendsForeign)}
+        ${line('Intereses', rc.interest)}
+        ${rc.custodyFees ? line('Gastos de administración y custodia', -rc.custodyFees) : ''}
+        ${line('<b>Rendimiento neto</b>', R.rcmNet, { cls: cls(R.rcmNet) })}
+        ${line('Retenciones en España', rc.withholdingES)}
+        ${line('Retenciones en origen extranjeras', rc.withholdingForeign)}
+        ${line('Deducción por doble imposición internacional', R.ddi)}
+        ${rc.withholdingForeign > rc.ddi + 0.5 ? `<p class="small muted" style="margin:4px 0 0">${money(rc.withholdingForeign - rc.ddi)} retenidos por encima del 15 % del convenio no se deducen en España; puedes reclamarlos al país de origen.</p>` : ''}
+      </div>
+      <div>
+        <h4 style="margin:6px 0 8px">Ganancias y pérdidas patrimoniales</h4>
+        ${sections.length ? sections.map(([k, g]) => `<div style="margin-bottom:8px"><div class="small"><b>${SECTION_LABEL[k]}</b> <span class="muted">(${g.count} ${g.count === 1 ? 'venta' : 'ventas'})</span></div>
+          ${line('Valor de transmisión', g.transmission)}${line('Valor de adquisición', g.acquisition)}${line('Resultado', g.result, { sign: true, cls: cls(g.result) })}</div>`).join('') : '<p class="muted small">Sin ventas este año.</p>'}
+      </div>
+    </div>
+    <h4 style="margin:16px 0 8px">Base del ahorro y cuota estimada</h4>
+    <div class="grid g2"><div>
+      ${line('Saldo de ganancias y pérdidas', R.gainsNet, { sign: true, cls: cls(R.gainsNet) })}
+      ${line('Saldo de rendimientos', R.rcmNet, { sign: true, cls: cls(R.rcmNet) })}
+      ${R.applied.map((a) => line(`Compensa: ${esc(a.from)} → ${a.to}`, -a.amount)).join('')}
+      ${line('<b>Base liquidable del ahorro</b>', R.base)}
+    </div><div>
+      ${line('Cuota íntegra del ahorro', R.quota)}
+      ${line('− Deducción doble imposición', R.ddi)}
+      ${line('− Retenciones ya pagadas', R.rcm.withholdingES)}
+      ${line(`<b>${R.result >= 0 ? 'A pagar' : 'A devolver'} por esta parte</b>`, Math.abs(R.result), { cls: R.result >= 0 ? 'neg' : 'pos' })}
+      ${R.carryForward.length ? `<p class="small muted" style="margin:6px 0 0">Saldos negativos pendientes para años siguientes: ${R.carryForward.map((c) => `${money(c.amount)} de ${c.kind} de ${c.year} (hasta ${c.expires})`).join('; ')}.</p>` : ''}
+    </div></div>
+    ${m ? `<h4 style="margin:16px 0 8px">Bienes en el extranjero a 31/12 (Modelo 720/721)</h4>
+      ${Object.entries(m.blocks).filter(([, v]) => v > 0).map(([k, v]) => line(BLOCK_LABEL[k], v)).join('') || '<p class="small muted">Ninguna cartera marcada como «Extranjero» en Ajustes → Carteras.</p>'}
+      ${m.required720.length || m.required721 ? `<p class="neg small" style="margin:6px 0 0"><b>Superas 50.000 € en: ${[...m.required720.map((k) => BLOCK_LABEL[k]), ...(m.required721 ? [BLOCK_LABEL.cripto] : [])].join(', ')}.</b> Debes presentar el Modelo ${m.required720.length ? '720' : ''}${m.required720.length && m.required721 ? ' y el ' : ''}${m.required721 ? '721' : ''} antes del 31 de marzo de ${+R.year + 1}, salvo que ya lo presentaras y ningún bloque haya subido más de 20.000 €.</p>`
+        : Object.values(m.blocks).some((v) => v > 0) ? '<p class="small muted" style="margin:6px 0 0">Ningún bloque supera 50.000 €: no hace falta presentar el Modelo 720/721 por estos bienes.</p>' : ''}
+      <p class="small dim" style="margin:6px 0 0">Para las cuentas se usa el saldo a 31/12; Hacienda pide también el saldo medio del último trimestre.</p>` : ''}
+  </div>`;
 }
 
 function saleDetail(s, names) {

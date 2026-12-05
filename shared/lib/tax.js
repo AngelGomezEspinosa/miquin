@@ -22,7 +22,7 @@ export function addMonths(d, n) {
  * norm: normalized transactions from analytics.compute (sorted; buys/sells carry q, p in the asset currency).
  * fx(cur, date) -> rate to base. assets: Map symbol -> asset.
  */
-export function computeTax({ norm, fx, assets }) {
+export function computeTax({ norm, fx, assets, dividendEvents = [], yearEnd = {}, portfolios = [] }) {
   const keyOf = (sym) => assets.get(sym)?.isin || sym; // homogeneous securities: same ISIN across listings
   const typeOf = (sym) => assets.get(sym)?.type || 'OTHER';
   const lots = new Map(); // key -> [{ txId, date, qty, costBase, deferredBase, pid }]
@@ -104,8 +104,11 @@ export function computeTax({ norm, fx, assets }) {
   for (const [key, q] of lots) for (const l of q) if (l.qty > 1e-9) open.push({ key, ...l });
   for (const tr of transfers) if (tr.pendingValue > 0.01) warnings.push(`Traspaso saliente de ${tr.symbol} el ${tr.date} sin traspaso entrante que lo reciba (marca la compra del fondo de destino como traspaso)`);
 
+  const renta = computeRenta({ norm, fx, assets, sales, dividendEvents, yearEnd, portfolios });
+
   return {
     method: 'FIFO',
+    renta,
     sales: sales.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.id - a.id)),
     years: Object.values(years).sort((a, b) => (a.year < b.year ? 1 : -1)),
     openLots: open,
@@ -170,6 +173,125 @@ function applyWash(sale, months, queue, keyBuys, buyById, pendingDeferred) {
   }
   sale.gainBase = sale.rawGainBase + blockedBase;
   return { blockedBase, blockedQty, by: by.map((c) => ({ date: c.buy.date, qty: c.n })), until: hi };
+}
+
+// ---------------- Renta draft ----------------
+
+/** Savings-base brackets (base del ahorro) by tax year. */
+function brackets(year) {
+  const y = +year;
+  if (y <= 2022) return [[6000, 0.19], [50000, 0.21], [200000, 0.23], [Infinity, 0.26]];
+  if (y <= 2024) return [[6000, 0.19], [50000, 0.21], [200000, 0.23], [300000, 0.27], [Infinity, 0.28]];
+  return [[6000, 0.19], [50000, 0.21], [200000, 0.23], [300000, 0.27], [Infinity, 0.30]];
+}
+export function savingsTax(base, year) {
+  let tax = 0, prev = 0;
+  for (const [top, rate] of brackets(year)) {
+    if (base <= prev) break;
+    tax += (Math.min(base, top) - prev) * rate;
+    prev = top;
+  }
+  return tax;
+}
+
+const SECTION = { STOCK: 'acciones', ETF: 'iic', FUND: 'iic', CRYPTO: 'cripto' };
+const TREATY_RATE = 0.15; // usual double-taxation treaty limit on foreign dividends
+const THRESHOLD_720 = 50000;
+
+function computeRenta({ norm, fx, assets, sales, dividendEvents, yearEnd, portfolios }) {
+  const years = {};
+  const Y = (y) => (years[y] ||= {
+    year: y,
+    rcm: { dividendsES: 0, dividendsForeign: 0, interest: 0, custodyFees: 0, withholdingES: 0, withholdingForeign: 0, ddi: 0 },
+    gains: { acciones: blank(), iic: blank(), cripto: blank(), otros: blank() },
+  });
+  const isSpanish = (sym) => {
+    const a = assets.get(sym) || {};
+    if (a.isin) return a.isin.startsWith('ES');
+    return a.country === 'Spain';
+  };
+  for (const e of dividendEvents) {
+    const y = Y(e.date.slice(0, 4)).rcm;
+    if (isSpanish(e.symbol)) { y.dividendsES += e.grossBase; y.withholdingES += e.taxesBase; }
+    else {
+      y.dividendsForeign += e.grossBase; y.withholdingForeign += e.taxesBase;
+      y.ddi += Math.min(e.taxesBase, e.grossBase * TREATY_RATE);
+    }
+  }
+  for (const t of norm) {
+    const r = t.fx_rate || fx(t.currency, t.date);
+    if (t.type === 'interest') { const y = Y(t.date.slice(0, 4)).rcm; y.interest += t.amount * r; y.withholdingES += t.taxes * r; }
+    // Custody and administration fees of securities are deductible from capital income (art. 26.1.a LIRPF).
+    if (t.type === 'fee') Y(t.date.slice(0, 4)).rcm.custodyFees += t.amount * r;
+  }
+  for (const y of Object.keys(yearEnd)) Y(y);
+  for (const s of sales) {
+    const g = Y(s.date.slice(0, 4)).gains[SECTION[s.type] || 'otros'];
+    g.transmission += s.proceedsBase; g.acquisition += s.costBase + (s.deferredApplied || 0); g.result += s.gainBase; g.count++;
+  }
+
+  // Netting between the two parts of the savings base and 4-year carry-forward (art. 49 LIRPF).
+  const carry = { g: [], r: [] }; // { year, amount } still pending, oldest first
+  const out = [];
+  for (const y of Object.keys(years).sort()) {
+    const d = years[y];
+    const rcmNet = d.rcm.dividendsES + d.rcm.dividendsForeign + d.rcm.interest - d.rcm.custodyFees;
+    const gNet = Object.values(d.gains).reduce((s, x) => s + x.result, 0);
+    for (const k of ['g', 'r']) carry[k] = carry[k].filter((c) => +c.year >= +y - 4 && c.amount > 0.005);
+    let g = gNet, r = rcmNet;
+    let limR = Math.max(0, r) * 0.25, limG = Math.max(0, g) * 0.25;
+    const applied = [];
+    const use = (amount, avail) => Math.max(0, Math.min(amount, avail));
+    if (g < 0 && r > 0) { const u = use(-g, limR); r -= u; g += u; limR -= u; if (u) applied.push({ from: 'Pérdidas del año', to: 'rendimientos', amount: u }); }
+    if (r < 0 && g > 0) { const u = use(-r, limG); g -= u; r += u; limG -= u; if (u) applied.push({ from: 'Rendimientos negativos del año', to: 'ganancias', amount: u }); }
+    for (const c of carry.g) {
+      let u = use(c.amount, g); g -= u; c.amount -= u; if (u) applied.push({ from: `Pérdidas de ${c.year}`, to: 'ganancias', amount: u });
+      u = use(c.amount, Math.min(r, limR)); r -= u; limR -= u; c.amount -= u; if (u) applied.push({ from: `Pérdidas de ${c.year}`, to: 'rendimientos', amount: u });
+    }
+    for (const c of carry.r) {
+      let u = use(c.amount, r); r -= u; c.amount -= u; if (u) applied.push({ from: `Rendimientos negativos de ${c.year}`, to: 'rendimientos', amount: u });
+      u = use(c.amount, Math.min(g, limG)); g -= u; limG -= u; c.amount -= u; if (u) applied.push({ from: `Rendimientos negativos de ${c.year}`, to: 'ganancias', amount: u });
+    }
+    if (g < 0) { carry.g.push({ year: y, amount: -g }); g = 0; }
+    if (r < 0) { carry.r.push({ year: y, amount: -r }); r = 0; }
+    const base = g + r;
+    const quota = savingsTax(base, y);
+    const avgRate = base > 0 ? quota / base : 0;
+    // The foreign-tax credit cannot exceed the Spanish tax on that same income.
+    const ddi = Math.min(d.rcm.ddi, d.rcm.dividendsForeign * avgRate);
+    out.push({
+      ...d, rcmNet, gainsNet: gNet, applied, base, baseGains: g, baseRcm: r, quota, ddi,
+      result: quota - ddi - d.rcm.withholdingES,
+      carryForward: [...carry.g.map((c) => ({ kind: 'ganancias', ...c })), ...carry.r.map((c) => ({ kind: 'rendimientos', ...c }))]
+        .filter((c) => c.amount > 0.005).map((c) => ({ ...c, expires: String(+c.year + 4) })),
+      m720: model720(yearEnd[y], assets, portfolios, y),
+    });
+  }
+  return out.reverse();
+}
+const blank = () => ({ transmission: 0, acquisition: 0, result: 0, count: 0 });
+
+/** Assets abroad at 31 December, by block of the Modelo 720 (and 721 for crypto). */
+function model720(snap, assets, portfolios, year) {
+  const abroad = new Set(portfolios.filter((p) => p.abroad).map((p) => p.id));
+  const blocks = { cuentas: 0, valores: 0, inmuebles: 0, cripto: 0 };
+  const detail = { cuentas: [], valores: [], inmuebles: [], cripto: [] };
+  if (!snap) return null;
+  for (const p of snap.positions) {
+    const a = assets.get(p.symbol) || {};
+    let b = null;
+    if (a.type === 'REAL_ESTATE') b = a.country && a.country !== 'Spain' ? 'inmuebles' : null;
+    else if (abroad.has(p.pid)) b = a.type === 'CRYPTO' ? 'cripto' : ['STOCK', 'ETF', 'FUND', 'BOND'].includes(a.type) ? 'valores' : null;
+    if (!b) continue;
+    blocks[b] += p.value;
+    detail[b].push({ symbol: p.symbol, value: p.value });
+  }
+  for (const [pid, c] of Object.entries(snap.cash)) if (abroad.has(+pid) && c > 0) { blocks.cuentas += c; detail.cuentas.push({ portfolioId: +pid, value: c }); }
+  return {
+    year, blocks, detail,
+    required720: ['cuentas', 'valores', 'inmuebles'].filter((k) => blocks[k] > THRESHOLD_720),
+    required721: blocks.cripto > THRESHOLD_720,
+  };
 }
 
 const round = (v) => Math.round(v * 1e6) / 1e6;

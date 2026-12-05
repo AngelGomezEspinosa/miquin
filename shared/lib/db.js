@@ -185,4 +185,6 @@ try { db.exec('ALTER TABLE assets ADD COLUMN notes TEXT'); } catch { /* already 
 try { db.exec('ALTER TABLE transactions ADD COLUMN ext_id TEXT'); } catch { /* already present */ }
 // 'out' / 'in': fund transfer (traspaso), which defers the gain to the destination fund.
 try { db.exec('ALTER TABLE transactions ADD COLUMN transfer TEXT'); } catch { /* already present */ }
+// Held at a broker or bank outside Spain (Modelo 720/721).
+try { db.exec('ALTER TABLE portfolios ADD COLUMN abroad INTEGER NOT NULL DEFAULT 0'); } catch { /* already present */ }
 db.exec('CREATE INDEX IF NOT EXISTS idx_tx_ext ON transactions(ext_id)');

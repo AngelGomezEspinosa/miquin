@@ -264,6 +264,7 @@ export function compute(ctx) {
   };
 
   const dates = [], values = [], invested = [], twr = [], flows = [], cashSeries = [];
+  const yearEnd = {}; // year -> { positions: [{ pid, symbol, value }], cash: { pid: amount } } at 31 December
   const start = norm.length ? norm[0].date : today;
   let prevV = 0, idx = 1, cumFlow = 0;
   const wht = (settings.withholdingTax || 0) / 100;
@@ -289,6 +290,11 @@ export function compute(ctx) {
     idx *= 1 + (Number.isFinite(r) ? r : 0);
     cumFlow += flowToday;
     dates.push(d); values.push(v); invested.push(cumFlow); twr.push(idx); flows.push(flowToday); cashSeries.push(c);
+    if (d.endsWith('-12-31')) {
+      const positions = [];
+      for (const s of state.values()) if (s.qty > 1e-9) positions.push({ pid: s.pid, symbol: s.sym, value: s.qty * priceAt(s.sym, d) * fx(curOf(s.sym), d) });
+      yearEnd[d.slice(0, 4)] = { positions, cash: Object.fromEntries(portfolios.filter((p) => p.track_cash).map((p) => [p.id, cash.get(p.id)])) };
+    }
     prevV = v;
   }
 
@@ -548,7 +554,7 @@ export function compute(ctx) {
   dividends.growth5y = gwSum ? gSum / gwSum : null;
   dividends.history = divHistory;
 
-  const tax = computeTax({ norm, fx, assets });
+  const tax = computeTax({ norm, fx, assets, dividendEvents, yearEnd, portfolios });
   for (const w of tax.warnings) warnings.add(w);
 
   return {
