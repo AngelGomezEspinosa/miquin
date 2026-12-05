@@ -88,7 +88,7 @@ function avatarMenu(btn) {
   };
 }
 
-const NOTIF_ICON = { move: 'trending-up', exdiv: 'calendar', paydiv: 'coins', earnings: 'file-text', dividend: 'coins', watch: 'star' };
+const NOTIF_ICON = { alert: 'bell', move: 'trending-up', exdiv: 'calendar', paydiv: 'coins', earnings: 'file-text', dividend: 'coins', watch: 'star' };
 async function notifMenu(btn) {
   const el = popover(btn, '<div class="nhead">Notificaciones</div><div class="loading" style="padding:30px"><div class="spinner"></div></div>', 'notif-pop');
   try {
@@ -102,7 +102,8 @@ async function notifMenu(btn) {
     el.querySelectorAll('.notif-item').forEach((it) => it.onclick = () => {
       const n = list[+it.dataset.i];
       closePops();
-      if (n.symbol) location.hash = '#/asset/' + encodeURIComponent(n.symbol);
+      if (n.link) location.hash = n.link;
+      else if (n.symbol) location.hash = '#/asset/' + encodeURIComponent(n.symbol);
     });
   } catch (e) { el.innerHTML = `<div class="nhead">Notificaciones</div><div class="empty small">${esc(e.message)}</div>`; }
 }

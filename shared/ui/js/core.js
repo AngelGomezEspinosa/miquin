@@ -595,6 +595,36 @@ export function openTxForm(existing = null, preset = {}) {
   });
 }
 
+// ---------- price alerts ----------
+export function openAlertForm({ symbol, name, price }) {
+  modal({
+    title: `Alerta de precio · ${esc(name || symbol)}`,
+    body: `<div class="form-grid">
+      <label class="field">Avisarme cuando el precio<select id="alKind"><option value="above">suba hasta</option><option value="below">baje hasta</option></select></label>
+      <label class="field">Precio (${baseCur()})<input type="number" step="any" min="0" id="alPx" value="${price ? +price.toFixed(4) : ''}"></label>
+      <label class="field full">Nota <span class="dim">(opcional)</span><input id="alNote" placeholder="p. ej. comprar más"></label></div>
+      <p class="small muted" style="margin-bottom:0">El aviso aparece en la campana de notificaciones mientras se cumpla la condición.</p>
+      <div id="alList" style="margin-top:14px"></div>`,
+    foot: '<button class="btn" data-close>Cerrar</button><button class="btn primary" id="alOk">Crear alerta</button>',
+    onMount: (m, close) => {
+      const list = async () => {
+        const all = (await api('/alerts/status')).filter((a) => a.symbol === symbol);
+        m.querySelector('#alList').innerHTML = all.length ? `<b class="small">Alertas de este activo</b>${all.map((a) => `<div class="list-item small"><span style="flex:1">${a.kind === 'above' ? 'Sube hasta' : 'Baja hasta'} ${money(a.threshold)}${a.note ? ` · ${esc(a.note)}` : ''}</span>${a.met ? '<span class="badge">cumplida</span>' : ''}<button class="x-btn" data-aldel="${a.id}" title="Eliminar">✕</button></div>`).join('')}` : '';
+        m.querySelectorAll('[data-aldel]').forEach((b) => b.onclick = async () => { await api('/alerts/' + b.dataset.aldel, { method: 'DELETE' }); list(); });
+      };
+      list();
+      if (price) m.querySelector('#alKind').onchange = (e) => { m.querySelector('#alPx').value = +(price * (e.target.value === 'above' ? 1.1 : 0.9)).toFixed(4); };
+      m.querySelector('#alKind').onchange?.({ target: m.querySelector('#alKind') });
+      m.querySelector('#alOk').onclick = async () => {
+        try {
+          await api('/alerts', { method: 'POST', body: { kind: m.querySelector('#alKind').value, symbol, threshold: m.querySelector('#alPx').value, note: m.querySelector('#alNote').value.trim() } });
+          toast('Alerta creada', 'ok'); list();
+        } catch (e) { toast(e.message, 'err'); }
+      };
+    },
+  });
+}
+
 export function emptyState(title, text, action = '') {
   return `<div class="card empty"><h3>${title}</h3><p>${text}</p>${action}</div>`;
 }

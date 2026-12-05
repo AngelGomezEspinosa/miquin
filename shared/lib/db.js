@@ -118,6 +118,18 @@ CREATE TABLE IF NOT EXISTS targets (
   key TEXT PRIMARY KEY,
   weight REAL NOT NULL
 );
+
+-- kind: 'above' / 'below' (price of symbol, in the base currency) or 'drift' (rebalancing deviation, percentage points)
+CREATE TABLE IF NOT EXISTS alerts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL,
+  symbol TEXT,
+  threshold REAL NOT NULL,
+  note TEXT,
+  active INTEGER NOT NULL DEFAULT 1,
+  triggered_at TEXT,
+  created_at TEXT DEFAULT (datetime('now'))
+);
 `);
 
 const DEFAULT_SETTINGS = {

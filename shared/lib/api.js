@@ -302,6 +302,16 @@ function crud(table, path, fields) {
 crud('goals', '/api/goals', ['name', 'kind', 'target', 'target_date', 'initial', 'monthly', 'expected_return', 'linked', 'params', 'color']);
 crud('liabilities', '/api/liabilities', ['name', 'type', 'balance', 'currency', 'interest_rate', 'monthly_payment', 'updated_at']);
 crud('budget', '/api/budget', ['month', 'kind', 'category', 'amount', 'note']);
+route('POST', '/api/alerts', async (req) => {
+  const b = await readBody(req);
+  if (!['above', 'below', 'drift'].includes(b.kind)) throw new HttpError(400, 'Tipo de alerta inválido');
+  if (!(num(b.threshold) > 0)) throw new HttpError(400, 'Indica un valor mayor que cero');
+  if (b.kind !== 'drift' && !b.symbol) throw new HttpError(400, 'Falta el activo');
+  if (b.kind === 'drift') db.prepare("DELETE FROM alerts WHERE kind = 'drift'").run(); // only one drift alert
+  const r = db.prepare('INSERT INTO alerts(kind, symbol, threshold, note) VALUES (?, ?, ?, ?)').run(b.kind, b.kind === 'drift' ? null : String(b.symbol), num(b.threshold), b.note || null);
+  return { id: Number(r.lastInsertRowid) };
+});
+crud('alerts', '/api/alerts', ['kind', 'symbol', 'threshold', 'note', 'active']);
 
 function latestFx(cur) {
   const base = getSettings().baseCurrency;
@@ -365,10 +375,63 @@ route('GET', '/api/networth', async (req, p, q) => {
   };
 });
 
+// ---------------- alerts ----------------
+/** Rebalancing deviation (percentage points) of every key with a target, like the Rebalanceo page computes it. */
+function rebalanceDrift() {
+  const targets = db.prepare('SELECT key, weight FROM targets').all();
+  if (!targets.length) return [];
+  const o = computeCached(null, null);
+  const total = o.holdings.reduce((s, h) => s + h.value, 0) || 1;
+  const byType = {};
+  for (const h of o.holdings) byType['type:' + h.type] = (byType['type:' + h.type] || 0) + h.value;
+  // The page works in one mode at a time: use type targets only when there are no asset targets.
+  const assetMode = targets.some((t) => !t.key.startsWith('type:'));
+  return targets.filter((t) => t.key.startsWith('type:') !== assetMode).map((t) => {
+    const value = t.key.startsWith('type:') ? byType[t.key] || 0 : o.holdings.find((h) => h.symbol === t.key)?.value || 0;
+    return { key: t.key, name: t.key.startsWith('type:') ? t.key.slice(5) : o.holdings.find((h) => h.symbol === t.key)?.name || t.key, target: t.weight, current: (value / total) * 100, deviation: (value / total) * 100 - t.weight };
+  });
+}
+
+/** Evaluates every active alert, remembering since when each one has been met. */
+async function evaluateAlerts({ refresh = true } = {}) {
+  const alerts = db.prepare('SELECT * FROM alerts WHERE active = 1 ORDER BY id').all();
+  const syms = [...new Set(alerts.filter((a) => a.symbol).map((a) => a.symbol))];
+  if (refresh && syms.length) await refreshMarket(Object.fromEntries(syms.map((s) => [s, addDays(todayStr(), -10)])), { profile: false }).catch(() => {});
+  const drift = alerts.some((a) => a.kind === 'drift') ? rebalanceDrift() : [];
+  const today = todayStr();
+  return alerts.map((a) => {
+    let value = null, met = false, detail = null;
+    if (a.kind === 'drift') {
+      const worst = drift.reduce((w, d) => (!w || Math.abs(d.deviation) > Math.abs(w.deviation) ? d : w), null);
+      value = worst ? Math.abs(worst.deviation) : null;
+      met = value != null && value > a.threshold;
+      detail = worst;
+    } else {
+      const asset = getAsset(a.symbol);
+      const s = priceSeries(a.symbol);
+      const last = s[s.length - 1]?.[1];
+      if (last != null) value = last * (asset?.manual ? 1 : latestFx(asset?.currency));
+      met = value != null && (a.kind === 'above' ? value >= a.threshold : value <= a.threshold);
+      detail = { name: asset?.user_name || asset?.name || a.symbol };
+    }
+    if (met && !a.triggered_at) db.prepare('UPDATE alerts SET triggered_at = ? WHERE id = ?').run(a.triggered_at = today, a.id);
+    else if (!met && a.triggered_at) db.prepare('UPDATE alerts SET triggered_at = NULL WHERE id = ?').run((a.triggered_at = null, a.id));
+    return { ...a, value, met, detail };
+  });
+}
+route('GET', '/api/alerts/status', () => evaluateAlerts());
+
 // Notifications derived from the user's own data
-route('GET', '/api/notifications', () => {
+route('GET', '/api/notifications', async () => {
+  const alerts = await evaluateAlerts().catch(() => []);
   const o = computeCached(null, null);
   const out = [];
+  const base = getSettings().baseCurrency;
+  const fmt = (v) => new Intl.NumberFormat('es-ES', { style: 'currency', currency: base }).format(v);
+  for (const a of alerts.filter((x) => x.met)) {
+    if (a.kind === 'drift') out.push({ kind: 'alert', text: `Tu cartera se desvía ${a.value.toFixed(1)} puntos del objetivo (${a.detail.name}: ${a.detail.current.toFixed(1)} % frente a ${a.detail.target} %)`, date: a.triggered_at, link: '#/rebalance' });
+    else out.push({ kind: 'alert', symbol: a.symbol, text: `${a.detail.name} ${a.kind === 'above' ? 'ha superado' : 'ha bajado de'} ${fmt(a.threshold)} (ahora ${fmt(a.value)})${a.note ? ' · ' + a.note : ''}`, date: a.triggered_at });
+  }
   const today = todayStr(), in14 = addDays(today, 14);
   for (const h of o.holdings) {
     const pr = getAsset(h.symbol)?.profile || {};
@@ -698,6 +761,7 @@ route('GET', '/api/backup', () => {
     watchlist: db.prepare('SELECT * FROM watchlist').all(),
     targets: db.prepare('SELECT * FROM targets').all(),
     goals: db.prepare('SELECT * FROM goals').all(),
+    alerts: db.prepare('SELECT * FROM alerts').all(),
     liabilities: db.prepare('SELECT * FROM liabilities').all(),
     budget: db.prepare('SELECT * FROM budget').all(),
   };
@@ -707,7 +771,7 @@ route('POST', '/api/restore', async (req) => {
   const b = await readBody(req);
   if (b.app !== 'miquin' || !Array.isArray(b.portfolios)) throw new HttpError(400, 'Archivo de copia no válido');
   tx(() => {
-    db.exec('DELETE FROM transactions; DELETE FROM portfolios; DELETE FROM watchlist; DELETE FROM targets; DELETE FROM goals; DELETE FROM liabilities; DELETE FROM budget;');
+    db.exec('DELETE FROM transactions; DELETE FROM portfolios; DELETE FROM watchlist; DELETE FROM targets; DELETE FROM goals; DELETE FROM liabilities; DELETE FROM budget; DELETE FROM alerts;');
     db.exec("DELETE FROM settings WHERE key <> 'anthropicKey'");
     db.exec("DELETE FROM prices WHERE symbol IN (SELECT symbol FROM assets WHERE manual = 1); DELETE FROM assets WHERE manual = 1;");
     for (const [k, v] of Object.entries(b.settings || {})) if (k !== 'anthropicKey') db.prepare('INSERT INTO settings(key, value) VALUES (?, ?)').run(k, v);
@@ -731,6 +795,7 @@ route('POST', '/api/restore', async (req) => {
     restoreRows('goals', ['id', 'name', 'kind', 'target', 'target_date', 'initial', 'monthly', 'expected_return', 'linked', 'params', 'color', 'created_at'], b.goals);
     restoreRows('liabilities', ['id', 'name', 'type', 'balance', 'currency', 'interest_rate', 'monthly_payment', 'updated_at'], b.liabilities);
     restoreRows('budget', ['id', 'month', 'kind', 'category', 'amount', 'note'], b.budget);
+    restoreRows('alerts', ['id', 'kind', 'symbol', 'threshold', 'note', 'active', 'created_at'], b.alerts);
   });
   bumpVersion();
   return { ok: true, transactions: b.transactions.length };
@@ -738,7 +803,7 @@ route('POST', '/api/restore', async (req) => {
 route('POST', '/api/reset', async (req) => {
   const b = await readBody(req);
   if (b.confirm !== 'BORRAR') throw new HttpError(400, 'Confirmación requerida');
-  db.exec('DELETE FROM transactions; DELETE FROM portfolios; DELETE FROM watchlist; DELETE FROM targets; DELETE FROM goals; DELETE FROM liabilities; DELETE FROM budget;');
+  db.exec('DELETE FROM transactions; DELETE FROM portfolios; DELETE FROM watchlist; DELETE FROM targets; DELETE FROM goals; DELETE FROM liabilities; DELETE FROM budget; DELETE FROM alerts;');
   db.prepare('INSERT INTO portfolios(name, track_cash, color) VALUES (?, 0, ?)').run('Mi cartera', '#5b8def');
   bumpVersion();
   return { ok: true };

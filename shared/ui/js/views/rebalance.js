@@ -2,7 +2,8 @@ import { api, loadOverview, money, pct, num, cls, esc, loadingHTML, assetCell, e
 
 export default async function rebalance(el, params, stale) {
   el.innerHTML = loadingHTML();
-  const [o, targets] = await Promise.all([loadOverview(), api('/targets')]);
+  const [o, targets, alerts] = await Promise.all([loadOverview(), api('/targets'), api('/alerts')]);
+  const driftAlert = alerts.find((a) => a.kind === 'drift');
   if (stale()) return;
   if (!o.holdings.length) { el.innerHTML = emptyState('Sin posiciones', 'Añade posiciones para planificar el rebalanceo.'); return; }
   let mode = localStorage.getItem('miquin.rbMode') || 'asset';
@@ -20,6 +21,9 @@ export default async function rebalance(el, params, stale) {
         <button class="btn sm" id="eq">Repartir a partes iguales</button><button class="btn sm" id="cur">Usar pesos actuales</button>
       </div>
       <div id="tbl"></div>
+      <div class="row" style="margin-top:14px;gap:10px"><span class="small">Avisarme en la campana si algún objetivo se desvía más de</span>
+        <input type="number" id="driftTh" min="0.5" step="0.5" style="width:80px" value="${driftAlert?.threshold ?? ''}" placeholder="5"><span class="small">puntos</span>
+        <button class="btn sm" id="driftSave">${driftAlert ? 'Actualizar alerta' : 'Crear alerta'}</button>${driftAlert ? '<button class="btn sm danger" id="driftDel">Quitar</button>' : ''}</div>
     </div>`;
 
   const groups = () => {
@@ -69,5 +73,13 @@ export default async function rebalance(el, params, stale) {
     await api('/targets', { method: 'PUT', body: clean });
     toast('Objetivos guardados', 'ok');
   };
+  el.querySelector('#driftSave').onclick = async () => {
+    try {
+      await api('/alerts', { method: 'POST', body: { kind: 'drift', threshold: el.querySelector('#driftTh').value || 5 } });
+      toast('Alerta de desviación guardada (usa los objetivos guardados)', 'ok');
+      window.dispatchEvent(new Event('hashchange'));
+    } catch (e) { toast(e.message, 'err'); }
+  };
+  el.querySelector('#driftDel')?.addEventListener('click', async () => { await api('/alerts/' + driftAlert.id, { method: 'DELETE' }); window.dispatchEvent(new Event('hashchange')); });
   draw();
 }

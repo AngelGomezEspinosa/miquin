@@ -1,6 +1,6 @@
 import {
   state, api, loadOverview, money, bigMoney, pct, num, chg, cls, fdate, fdateLong, esc, ic, loadingHTML, gqLine, barChart, downsample, logo,
-  TYPE_LABEL, TYPE_PLURAL, SECTOR_LABEL, TX_LABEL, ASSET_TYPES, openTxForm, modal, toast, invalidate, confirmDialog, today, seg, bindSeg, moneyPlain, debounce,
+  TYPE_LABEL, TYPE_PLURAL, SECTOR_LABEL, TX_LABEL, ASSET_TYPES, openTxForm, openAlertForm, modal, toast, invalidate, confirmDialog, today, seg, bindSeg, moneyPlain, debounce,
 } from '../core.js';
 
 const RANGES = [['1D', '1D'], ['1S', '7'], ['1M', '30'], ['YTD', 'ytd'], ['1A', '365'], ['5A', '1825'], ['Máx', 'max']];
@@ -32,6 +32,7 @@ export default async function asset(el, [symbol, tabParam], stale) {
             ${a.exchange ? `<span class="muted small">${esc(a.exchange)}</span>` : ''}</div></div></div>
         <div class="row">
           ${a.manual ? '' : `<button class="btn sm" id="wl">${ic('star', 'sm')} ${d.inWatchlist ? 'En watchlist' : 'Watchlist'}</button>`}
+          <button class="btn sm" id="alert" title="Avisarme cuando el precio llegue a un valor">${ic('bell', 'sm')} Alerta</button>
           <button class="btn sm" id="edit">${ic('pencil', 'sm')} Editar</button>
           <button class="btn sm primary" id="addTx">${ic('plus', 'sm')} Transacción</button>
         </div>
@@ -64,6 +65,7 @@ export default async function asset(el, [symbol, tabParam], stale) {
     toast(d.inWatchlist ? 'Añadido a tu watchlist' : 'Quitado de tu watchlist');
   });
   el.querySelector('#edit').onclick = () => editAsset(a, d, symbol);
+  el.querySelector('#alert').onclick = () => openAlertForm({ symbol, name: a.name, price: last });
 }
 
 // ---------------- tabs ----------------
