@@ -72,6 +72,7 @@ function avatarMenu(btn) {
     <button id="mPrivacy">${ic(state.settings.privacy ? 'eye' : 'eye-off')} ${state.settings.privacy ? 'Mostrar importes' : 'Ocultar importes'}</button>
     <button id="mTheme">${ic(theme === 'dark' ? 'sun' : 'moon')} Tema ${theme === 'dark' ? 'claro' : 'oscuro'}</button>
     <button id="mRefresh">${ic('refresh-cw')} Actualizar cotizaciones</button>
+    ${installPrompt ? `<button id="mInstall">${ic('download')} Instalar como aplicación</button>` : ''}
     <a href="#/settings">${ic('settings')} Ajustes e importación</a>`);
   el.querySelectorAll('a').forEach((a) => a.addEventListener('click', closePops));
   el.querySelector('#mPrivacy').onclick = async () => { await togglePrivacy(); closePops(); };
@@ -81,6 +82,12 @@ function avatarMenu(btn) {
     localStorage.setItem('miquin.theme', t);
     chartTheme(); closePops(); render();
   };
+  el.querySelector('#mInstall')?.addEventListener('click', async () => {
+    closePops();
+    installPrompt.prompt();
+    await installPrompt.userChoice.catch(() => {});
+    installPrompt = null;
+  });
   el.querySelector('#mRefresh').onclick = async () => {
     closePops();
     toast('Actualizando cotizaciones…');
@@ -146,6 +153,11 @@ async function init() {
   render();
   setTimeout(checkNotifBadge, 2500);
 }
+
+// Installable app (PWA). Not inside the mobile app, which has no web server.
+let installPrompt = null;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; });
+if (!window.miquinBackend && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 
 window.miquin = { openTxForm };
 init();
