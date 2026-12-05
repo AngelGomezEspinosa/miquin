@@ -1,5 +1,6 @@
 // Portfolio analytics: positions, daily valuation, TWR/IRR, dividends, allocation, risk, benchmark.
 import { fxSymbol } from './market.js';
+import { computeTax } from './tax.js';
 
 const DAY = 86400000;
 export const toDate = (s) => Date.parse(s + 'T00:00:00Z');
@@ -547,8 +548,11 @@ export function compute(ctx) {
   dividends.growth5y = gwSum ? gSum / gwSum : null;
   dividends.history = divHistory;
 
+  const tax = computeTax({ norm, fx, assets });
+  for (const w of tax.warnings) warnings.add(w);
+
   return {
-    cashflow,
+    cashflow, tax,
     base, today, summary, holdings, closed, performance, monthly, yearly,
     series: { dates, values, invested, twr, cash: cashSeries },
     dividends, allocation, risk, correlation, benchmark,

@@ -517,6 +517,14 @@ route('GET', '/api/overview', async (req, p, q) => {
   return { ...r, marketErrors: errors };
 });
 
+// Spanish tax report: FIFO over every portfolio (the rule applies per taxpayer).
+route('GET', '/api/tax', async (req, p, q) => {
+  if (q.get('offline') !== '1') await ensureMarket().catch(() => {});
+  const o = computeCached(null, null);
+  const names = Object.fromEntries(o.holdings.concat(o.closed).map((h) => [h.symbol, h.name]));
+  return { base: o.base, today: o.today, ...o.tax, names, dividends: o.dividends.events, legacyYears: o.realized.years };
+});
+
 // Watchlist
 route('GET', '/api/watchlist', async () => {
   const syms = db.prepare('SELECT symbol FROM watchlist ORDER BY added_at').all().map((r) => r.symbol);
