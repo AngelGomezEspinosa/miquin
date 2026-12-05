@@ -113,7 +113,55 @@ function goalForm(g = null) {
   });
 }
 
-const RET_DEFAULTS = { age: 35, retireAge: 65, lifeExpectancy: 90, monthlyExpenses: 2000, pension: 900, inflation: 2.5, returnPre: 6, returnPost: 4, monthlySavings: 500, useNetWorth: true, currentSavings: 0, savingsGrowth: 2 };
+const RET_DEFAULTS = { age: 35, retireAge: 65, lifeExpectancy: 90, monthlyExpenses: 2000, pension: 900, inflation: 2.5, returnPre: 6, returnPost: 4, monthlySavings: 500, useNetWorth: true, currentSavings: 0, savingsGrowth: 2, volPre: 15, volPost: 8 };
+
+// Small seeded PRNG so the Monte Carlo result does not jump around while editing the inputs.
+function rng(seed) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+/**
+ * Monte Carlo of the retirement plan: yearly returns are lognormal with the given mean and volatility,
+ * in today's money. Returns the success rate and the 10/50/90 percentiles of capital by age.
+ */
+export function monteCarlo(p, current, runs = 1000) {
+  const rand = rng(12345);
+  const normal = () => { let u = 0; while (!u) u = rand(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * rand()); };
+  const draw = (mean, vol) => {
+    const s = Math.log(1 + (vol / 100) ** 2 / (1 + mean / 100) ** 2); // variance of log-returns matching the volatility
+    return Math.exp(Math.log(1 + mean / 100) - s / 2 + Math.sqrt(s) * normal()) / (1 + p.inflation / 100) - 1;
+  };
+  const need = Math.max(0, (p.monthlyExpenses - p.pension) * 12);
+  const years = [];
+  for (let a = p.age; a <= p.lifeExpectancy; a++) years.push(a);
+  const paths = years.map(() => new Float64Array(runs));
+  let ok = 0;
+  const depletion = [];
+  for (let k = 0; k < runs; k++) {
+    let c = current, saving = p.monthlySavings * 12, broke = null;
+    years.forEach((age, i) => {
+      paths[i][k] = Math.max(0, c);
+      if (age < p.retireAge) { c = c * (1 + draw(p.returnPre, p.volPre)) + saving; saving *= 1 + (p.savingsGrowth || 0) / 100; }
+      else { c = c * (1 + draw(p.returnPost, p.volPost)) - need; if (c <= 0 && broke == null) broke = age + 1; }
+      if (c < 0) c = 0;
+    });
+    if (broke == null || broke > p.lifeExpectancy) ok++; else depletion.push(broke);
+  }
+  const q = (arr, f) => { const s = Array.from(arr).sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.floor(f * s.length))]; };
+  const iRet = years.indexOf(p.retireAge);
+  depletion.sort((a, b) => a - b);
+  return {
+    years, success: ok / runs,
+    p10: paths.map((x) => q(x, 0.1)), p50: paths.map((x) => q(x, 0.5)), p90: paths.map((x) => q(x, 0.9)),
+    atRetire: iRet >= 0 ? { p10: q(paths[iRet], 0.1), p50: q(paths[iRet], 0.5), p90: q(paths[iRet], 0.9) } : null,
+    // Age at which the money runs out in the worst 10 % of scenarios (null if it lasts in at least 90 %).
+    worstDepletion: depletion.length > Math.floor(runs * 0.1) ? depletion[Math.floor(runs * 0.1)] : null,
+  };
+}
 
 function simulateRetirement(p, current, shift = 0) {
   // Everything in today's money (real returns), yearly steps.
@@ -141,18 +189,23 @@ function retirementTab(body, row, nw) {
     ['age', 'Edad actual', 1], ['retireAge', 'Edad de jubilación', 1], ['lifeExpectancy', 'Esperanza de vida', 1],
     ['monthlyExpenses', 'Gasto mensual deseado (hoy)', 50], ['pension', 'Pensión pública estimada / mes', 50], ['monthlySavings', 'Ahorro mensual', 50],
     ['savingsGrowth', 'Aumento anual del ahorro (%)', 0.5], ['returnPre', 'Rentabilidad antes de jubilarte (%)', 0.1], ['returnPost', 'Rentabilidad tras jubilarte (%)', 0.1], ['inflation', 'Inflación (%)', 0.1],
+    ['volPre', 'Volatilidad antes de jubilarte (%)', 0.5], ['volPost', 'Volatilidad tras jubilarte (%)', 0.5],
   ];
   body.innerHTML = `<div class="grid g-main">
     <div class="stack"><div class="card"><div class="card-head"><h3>Tu plan de jubilación</h3><span class="muted small">Importes en euros de hoy (ajustados por inflación)</span></div>
       <div class="grid g3" id="rKpis" style="gap:16px"></div>
       <div class="chart-box lg" style="margin-top:18px"><canvas id="rChart"></canvas></div>
-      <div id="rMsg" style="margin-top:14px"></div></div></div>
+      <div id="rMsg" style="margin-top:14px"></div></div>
+      <div class="card"><div class="card-head"><h3>Simulación Monte Carlo</h3><span class="muted small">1000 escenarios con rentabilidades aleatorias</span></div>
+        <div class="grid g3" id="mcKpis" style="gap:16px"></div>
+        <div class="chart-box lg" style="margin-top:18px"><canvas id="mcChart"></canvas></div>
+        <p class="small dim" style="margin-bottom:0">Cada año la rentabilidad se sortea con la media y la volatilidad indicadas (distribución lognormal, en euros de hoy). La banda muestra entre el 10 % peor y el 10 % mejor de los escenarios. No es una predicción: sirve para ver cuánto riesgo asume tu plan.</p></div></div>
     <div class="stack"><div class="card"><div class="card-head"><h3>Parámetros</h3><button class="btn sm primary" id="rSave">Guardar</button></div>
       <label class="check" style="margin-bottom:12px"><input type="checkbox" id="useNw" ${p.useNetWorth ? 'checked' : ''}> Partir de mi patrimonio neto (${money(nw.netWorth)})</label>
       <label class="field" id="curWrap" style="margin-bottom:12px">Ahorro actual para la jubilación<input type="number" step="any" id="f_currentSavings" value="${p.currentSavings}"></label>
       <div class="form-grid">${fields.map(([k, l, st]) => `<label class="field">${l}<input type="number" step="${st}" id="f_${k}" value="${p[k]}"></label>`).join('')}</div>
-      <p class="small dim" style="margin-bottom:0">Simulación determinista anual con rentabilidades reales. Los escenarios pesimista/optimista restan/suman 2 puntos a la rentabilidad.</p></div></div></div>`;
-  let chart;
+      <p class="small dim" style="margin-bottom:0">Simulación determinista anual con rentabilidades reales. Los escenarios pesimista/optimista restan/suman 2 puntos a la rentabilidad. La volatilidad solo se usa en la simulación Monte Carlo (15 % es habitual en renta variable global; 5-8 % en una cartera conservadora).</p></div></div></div>`;
+  let chart, mcChart;
   const calc = () => {
     for (const [k] of fields) p[k] = +body.querySelector('#f_' + k).value || 0;
     p.useNetWorth = body.querySelector('#useNw').checked;
@@ -179,6 +232,21 @@ function retirementTab(body, row, nw) {
         { label: 'Escenario base', data: base.capital, color: '#4f72f0', fill: true },
         { label: 'Pesimista', data: pes.capital, color: '#f2463d', width: 1.2, dash: [4, 4] },
         { label: 'Optimista', data: opt.capital, color: '#3ccf7f', width: 1.2, dash: [4, 4] },
+      ],
+    });
+    const mc = monteCarlo(p, current);
+    const sc = mc.success;
+    body.querySelector('#mcKpis').innerHTML = `
+      <div class="kpi"><div class="l">Probabilidad de que el dinero dure hasta los ${p.lifeExpectancy}</div><div class="row" style="gap:12px;align-items:center">${ring(sc, { size: 58 })}<div class="v mono ${sc >= 0.85 ? 'pos' : sc >= 0.6 ? '' : 'neg'}">${pct(sc, { sign: false, digits: 0 })}</div></div></div>
+      <div class="kpi"><div class="l">Capital al jubilarte (mediana)</div><div class="v mono">${money(mc.atRetire?.p50)}</div><div class="s">10 % peor ${money(mc.atRetire?.p10, null, { compact: true })} · 10 % mejor ${money(mc.atRetire?.p90, null, { compact: true })}</div></div>
+      <div class="kpi"><div class="l">En el 10 % de escenarios peores</div><div class="v mono">${mc.worstDepletion ? `se agota a los ${mc.worstDepletion}` : 'dura toda la vida'}</div><div class="s">${sc >= 0.85 ? 'Plan robusto frente a malos años de mercado' : sc >= 0.6 ? 'Plan ajustado: conviene un margen de seguridad' : 'Plan frágil: aumenta el ahorro o reduce el gasto'}</div></div>`;
+    mcChart?.destroy();
+    mcChart = lineChart(body.querySelector('#mcChart'), {
+      labels: mc.years.map(String), legend: true,
+      datasets: [
+        { label: '10 % mejor', data: mc.p90, color: '#3ccf7f', width: 1, fill: '+2', fillTarget: '+2' },
+        { label: 'Mediana', data: mc.p50, color: '#4f72f0', width: 2 },
+        { label: '10 % peor', data: mc.p10, color: '#f2463d', width: 1 },
       ],
     });
   };
