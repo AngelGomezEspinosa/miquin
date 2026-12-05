@@ -41,8 +41,10 @@ export default async function reports(el, params, stale) {
       <div class="card" style="margin-top:18px"><div class="card-head"><h3>Ventas ${year}</h3><span class="muted small">${sells.length} operaciones · pulsa una para ver los lotes</span></div>
         ${sells.length ? `<div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Activo</th><th>Cartera</th><th class="r">Cantidad</th><th class="r">Valor transmisión</th><th class="r">Valor adquisición</th><th class="r">Gastos</th><th class="r">Resultado</th></tr></thead><tbody>
         ${sells.map((e, i) => `<tr class="click" data-sale="${i}"><td class="nowrap">${fdate(e.date)}</td><td>${assetCell(e.symbol, names[e.symbol] || e.symbol)}</td><td class="small">${esc(pf[e.portfolioId] || '')}</td><td class="r">${num(e.quantity, 6)}</td>
-          <td class="r">${money(e.transmissionBase)}</td><td class="r">${money(e.costBase)}</td><td class="r muted">${money(e.feesBase)}</td><td class="r ${cls(e.gainBase)}"><b>${money(e.gainBase, null, { sign: true })}</b></td></tr>`).join('')}
+          <td class="r">${money(e.transmissionBase)}</td><td class="r">${money(e.costBase)}</td><td class="r muted">${money(e.feesBase)}</td><td class="r ${cls(e.gainBase)}"><b>${money(e.gainBase, null, { sign: true })}</b>${e.wash ? '<div><span class="badge" title="Regla de los 2 meses">pérdida diferida</span></div>' : ''}${e.deferredApplied > 0.005 ? '<div><span class="badge" title="Incluye una pérdida diferida de una venta anterior">incluye diferida</span></div>' : ''}</td></tr>`).join('')}
         </tbody></table></div>` : '<div class="empty small">Sin ventas este año</div>'}</div>
+      ${fifo[year]?.blocked > 0.005 ? `<div class="card" style="margin-top:18px;border-color:var(--amber)"><b>Pérdidas no computables este año: ${money(fifo[year].blocked)}</b>
+        <p class="small muted" style="margin:6px 0 0">Recompraste los mismos valores dentro de los 2 meses anteriores o posteriores a venderlos con pérdida (1 año en fondos no cotizados). Esas pérdidas no se pueden declarar ahora: se suman a las acciones recompradas y se computarán cuando las vendas.</p></div>` : ''}
       <div class="card" style="margin-top:18px"><div class="card-head"><h3>Dividendos ${year}</h3><span class="muted small">${divs.length} pagos</span></div>
         ${divs.length ? `<div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Activo</th><th class="r">Bruto</th><th class="r">Retención</th><th class="r">Neto</th></tr></thead><tbody>
         ${divs.map((e) => `<tr><td>${fdate(e.date)}</td><td>${assetCell(e.symbol, names[e.symbol] || e.symbol)}</td><td class="r">${money(e.grossBase)}</td><td class="r muted">${money(e.taxesBase)}</td><td class="r">${money(e.netBase)}${e.synthetic ? ' <span class="badge">auto</span>' : ''}</td></tr>`).join('')}
@@ -77,7 +79,11 @@ function saleDetail(s, names) {
         <div class="summary-line"><span>Valor de transmisión</span><span class="mono">${money(s.transmissionBase)}</span></div>
         <div class="summary-line"><span>Gastos de venta</span><span class="mono">−${money(s.feesBase)}</span></div>
         <div class="summary-line"><span>Valor de adquisición</span><span class="mono">−${money(s.costBase)}</span></div>
-        <div class="summary-line"><b>Resultado</b><b class="mono ${cls(s.gainBase)}">${money(s.gainBase, null, { sign: true })}</b></div>
-      </div>`,
+        ${s.deferredApplied > 0.005 ? `<div class="summary-line"><span>Pérdida diferida de ventas anteriores</span><span class="mono">−${money(s.deferredApplied)}</span></div>` : ''}
+        ${s.wash ? `<div class="summary-line"><span>Resultado económico</span><span class="mono ${cls(s.rawGainBase)}">${money(s.rawGainBase, null, { sign: true })}</span></div>
+        <div class="summary-line"><span>Pérdida no computable (regla de los 2 meses)</span><span class="mono">+${money(s.wash.blockedBase)}</span></div>` : ''}
+        <div class="summary-line"><b>Resultado ${s.wash ? 'declarable' : ''}</b><b class="mono ${cls(s.gainBase)}">${money(s.gainBase, null, { sign: true })}</b></div>
+      </div>
+      ${s.wash ? `<p class="small muted" style="margin-bottom:0">Se bloquea la pérdida de ${num(s.wash.blockedQty, 6)} títulos por las recompras del ${s.wash.by.map((b) => `${fdate(b.date)} (${num(b.qty, 6)})`).join(', ')}. Se computará cuando vendas esas acciones.</p>` : ''}`,
   });
 }

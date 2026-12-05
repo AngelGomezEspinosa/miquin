@@ -475,7 +475,8 @@ export function openTxForm(existing = null, preset = {}) {
       <label class="field">Tipo de cambio a ${baseCur()} <span class="dim">(opcional)</span><input type="number" step="any" id="txFx" value="${t.fx_rate ?? ''}" placeholder="automático"></label>
       <label class="field full">Nota<input id="txNote" value="${esc(t.note || '')}" placeholder="Opcional"></label>
     </div>
-    <div class="summary-line" style="margin-top:16px"><span>Total</span><span id="txTotal" class="mono">—</span></div>`;
+    <div class="summary-line" style="margin-top:16px"><span>Total</span><span id="txTotal" class="mono">—</span></div>
+    <div id="txTax" class="small" style="margin-top:12px" hidden></div>`;
   modal({
     title: existing ? 'Editar transacción' : 'Añadir transacción', body,
     foot: `${existing ? '<button class="btn danger" id="txDel" style="margin-right:auto">Eliminar</button>' : ''}<button class="btn" data-close>Cancelar</button><button class="btn primary" id="txSave">Guardar</button>`,
@@ -501,7 +502,25 @@ export function openTxForm(existing = null, preset = {}) {
         else if (t.type === 'dividend' || t.type === 'interest') total = a - tx;
         else total = a;
         $('#txTotal').innerHTML = money(total, cur);
+        taxPreview();
       };
+      // New sales: FIFO gain and the two-month rule before saving.
+      let taxSeq = 0;
+      const taxPreview = debounce(async () => {
+        const box = $('#txTax');
+        const q = +$('#txQty').value, p = $('#txPrice').value;
+        if (existing || t.type !== 'sell' || !asset || !(q > 0) || p === '') { box.hidden = true; return; }
+        const my = ++taxSeq;
+        try {
+          const r = await api('/tax/simulate-sale', { method: 'POST', body: { symbol: asset.symbol, quantity: q, price: p, date: $('#txDate').value, fees: $('#txFees').value, currency: ($('#txCur').value || '').toUpperCase() || null, fx_rate: $('#txFx').value } });
+          if (my !== taxSeq) return;
+          let html = `<b>Impacto fiscal (FIFO):</b> coste de adquisición ${money(r.costBase)} · resultado <b class="${cls(r.gainBase)}">${money(r.gainBase, null, { sign: true })}</b>`;
+          if (r.wash) html += `<div class="neg" style="margin-top:4px">${money(r.wash.blockedBase)} de la pérdida no se podrán compensar: compraste estos valores en los ${r.washMonths === 12 ? '12 meses' : '2 meses'} anteriores.</div>`;
+          else if (r.rawGainBase < 0 && r.washMonths) html += `<div style="margin-top:4px;color:var(--amber)">Si vuelves a comprar este valor antes del ${fdate(r.washUntil)}, la pérdida no se podrá compensar (regla de los ${r.washMonths === 12 ? '12 meses' : '2 meses'}).</div>`;
+          if (r.uncovered) html += `<div class="neg" style="margin-top:4px">Solo constan ${num(r.quantity - r.uncovered, 6)} títulos comprados.</div>`;
+          box.innerHTML = html; box.hidden = false;
+        } catch { box.hidden = true; }
+      }, 350);
       const suggestPrice = () => {
         if (!priceHistory?.length) return;
         const d = $('#txDate').value;
@@ -537,7 +556,7 @@ export function openTxForm(existing = null, preset = {}) {
         show();
       });
       m.querySelectorAll('input').forEach((i) => i.addEventListener('input', calc));
-      $('#txDate').addEventListener('change', suggestPrice);
+      $('#txDate').addEventListener('change', () => { suggestPrice(); calc(); });
       show();
       $('#txSave').onclick = async () => {
         const needsAsset = ['buy', 'sell', 'dividend'].includes(t.type);

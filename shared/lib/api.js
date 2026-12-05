@@ -5,6 +5,7 @@ import { search, refreshMarket, getAsset, decorateAsset, priceSeries, eventSerie
 import { chat, portfolioContext, describeError } from './ai.js';
 import * as conn from '#connectors';
 import { compute, todayStr, addDays } from './analytics.js';
+import { washMonths, addMonths } from './tax.js';
 import { parseCSV, toCSV, mapTransactions } from './csv.js';
 
 // ---------------- helpers ----------------
@@ -523,6 +524,22 @@ route('GET', '/api/tax', async (req, p, q) => {
   const o = computeCached(null, null);
   const names = Object.fromEntries(o.holdings.concat(o.closed).map((h) => [h.symbol, h.name]));
   return { base: o.base, today: o.today, ...o.tax, names, dividends: o.dividends.events, legacyYears: o.realized.years };
+});
+
+// Tax impact of a sale before recording it: FIFO cost, gain and the two-month rule.
+route('POST', '/api/tax/simulate-sale', async (req) => {
+  const b = await readBody(req);
+  const qty = num(b.quantity), price = num(b.price);
+  if (!b.symbol || !(qty > 0) || price == null || !/^\d{4}-\d{2}-\d{2}$/.test(b.date || '')) throw new HttpError(400, 'Faltan datos de la venta');
+  const ctx = loadContext(null, null);
+  const asset = ctx.assets.get(b.symbol);
+  const FAKE = -1e9;
+  ctx.txs.push({ id: FAKE, portfolio_id: ctx.portfolios[0].id, type: 'sell', date: b.date, symbol: b.symbol, quantity: qty, price,
+    amount: null, fees: num(b.fees) || 0, taxes: 0, currency: b.currency || asset?.currency || null, fx_rate: num(b.fx_rate), note: null });
+  const sale = compute(ctx).tax.sales.find((s) => s.id === FAKE);
+  if (!sale) throw new HttpError(400, 'No se pudo simular la venta');
+  const months = washMonths(sale.type);
+  return { ...sale, washMonths: months, washUntil: months ? addMonths(b.date, months) : null };
 });
 
 // Watchlist
