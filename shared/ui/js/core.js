@@ -474,6 +474,7 @@ export function openTxForm(existing = null, preset = {}) {
       <label class="field">Divisa<input id="txCur" value="${esc(t.currency || '')}" placeholder="${baseCur()}" maxlength="3" style="text-transform:uppercase"></label>
       <label class="field">Tipo de cambio a ${baseCur()} <span class="dim">(opcional)</span><input type="number" step="any" id="txFx" value="${t.fx_rate ?? ''}" placeholder="automático"></label>
       <label class="field full">Nota<input id="txNote" value="${esc(t.note || '')}" placeholder="Opcional"></label>
+      <label class="check full" data-show="trade" title="Entre fondos de inversión el traspaso no tributa: el fondo de destino hereda el coste y la antigüedad"><input type="checkbox" id="txTransfer" ${t.transfer ? 'checked' : ''}> <span id="txTransferLbl">Traspaso entre fondos (no tributa)</span></label>
     </div>
     <div class="summary-line" style="margin-top:16px"><span>Total</span><span id="txTotal" class="mono">—</span></div>
     <div id="txTax" class="small" style="margin-top:12px" hidden></div>`;
@@ -489,6 +490,7 @@ export function openTxForm(existing = null, preset = {}) {
           const k = el.dataset.show;
           el.hidden = !(k === 'asset' ? trade || ty === 'dividend' : k === 'trade' ? trade : k === 'amount' ? !trade : k === 'fees' ? trade : k === 'taxes' ? !['deposit', 'withdrawal', 'fee', 'tax', 'adjustment'].includes(ty) : true);
         });
+        $('#txTransferLbl').textContent = ty === 'sell' ? 'Traspaso saliente a otro fondo (no tributa)' : 'Traspaso entrante desde otro fondo (hereda coste y antigüedad)';
         $('#txAmountLabel').textContent = ty === 'dividend' ? 'Dividendo bruto total' : ty === 'interest' ? 'Interés bruto' : ty === 'adjustment' ? 'Importe (negativo para restar)' : 'Importe';
         if (ty === 'adjustment') $('#txAmount').removeAttribute('min'); else $('#txAmount').min = '0';
         calc();
@@ -510,6 +512,7 @@ export function openTxForm(existing = null, preset = {}) {
         const box = $('#txTax');
         const q = +$('#txQty').value, p = $('#txPrice').value;
         if (existing || t.type !== 'sell' || !asset || !(q > 0) || p === '') { box.hidden = true; return; }
+        if ($('#txTransfer').checked) { box.innerHTML = '<b>Traspaso:</b> no genera ganancia ni pérdida; el coste y las fechas de compra pasan al fondo de destino.'; box.hidden = false; return; }
         const my = ++taxSeq;
         try {
           const r = await api('/tax/simulate-sale', { method: 'POST', body: { symbol: asset.symbol, quantity: q, price: p, date: $('#txDate').value, fees: $('#txFees').value, currency: ($('#txCur').value || '').toUpperCase() || null, fx_rate: $('#txFx').value } });
@@ -556,6 +559,7 @@ export function openTxForm(existing = null, preset = {}) {
         show();
       });
       m.querySelectorAll('input').forEach((i) => i.addEventListener('input', calc));
+      $('#txTransfer').addEventListener('change', calc);
       $('#txDate').addEventListener('change', () => { suggestPrice(); calc(); });
       show();
       $('#txSave').onclick = async () => {
@@ -568,6 +572,7 @@ export function openTxForm(existing = null, preset = {}) {
           fees: $('#txFees').value, taxes: $('#txTaxes').value,
           currency: ($('#txCur').value || (needsAsset ? asset.currency : baseCur()) || '').toUpperCase() || null,
           fx_rate: $('#txFx').value, note: $('#txNote').value,
+          transfer: (t.type === 'buy' || t.type === 'sell') && $('#txTransfer').checked ? (t.type === 'sell' ? 'out' : 'in') : null,
           asset: needsAsset ? { name: asset.name, type: asset.type, exchange: asset.exchange, sector: asset.sector, industry: asset.industry } : undefined,
         };
         if (t.type === 'buy' || t.type === 'sell') payload.amount = null; else { payload.quantity = null; payload.price = null; }

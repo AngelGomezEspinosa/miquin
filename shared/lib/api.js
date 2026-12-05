@@ -30,12 +30,13 @@ function validateTx(b) {
     portfolio_id: Number(b.portfolio_id), type: b.type, date: b.date, symbol: b.symbol || null,
     quantity: num(b.quantity), price: num(b.price), amount: num(b.amount), fees: num(b.fees) || 0, taxes: num(b.taxes) || 0,
     currency: b.currency || null, fx_rate: num(b.fx_rate), note: b.note || null, ext_id: b.ext_id || null,
+    transfer: ['buy', 'sell'].includes(b.type) && ['in', 'out'].includes(b.transfer) ? (b.type === 'sell' ? 'out' : 'in') : null,
   };
 }
 function insertTx(t) {
   if (!t.currency && t.symbol) t.currency = db.prepare('SELECT currency FROM assets WHERE symbol = ?').get(t.symbol)?.currency || null;
-  const r = db.prepare(`INSERT INTO transactions(portfolio_id, type, date, symbol, quantity, price, amount, fees, taxes, currency, fx_rate, note, ext_id)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(t.portfolio_id, t.type, t.date, t.symbol, t.quantity, t.price, t.amount, t.fees, t.taxes, t.currency, t.fx_rate, t.note, t.ext_id);
+  const r = db.prepare(`INSERT INTO transactions(portfolio_id, type, date, symbol, quantity, price, amount, fees, taxes, currency, fx_rate, note, ext_id, transfer)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(t.portfolio_id, t.type, t.date, t.symbol, t.quantity, t.price, t.amount, t.fees, t.taxes, t.currency, t.fx_rate, t.note, t.ext_id, t.transfer ?? null);
   return Number(r.lastInsertRowid);
 }
 
@@ -173,8 +174,8 @@ route('PUT', '/api/transactions/:id', async (req, { id }) => {
   const b = await readBody(req);
   const t = validateTx(b);
   if (t.symbol) ensureAssetRow(t.symbol, b.asset || {});
-  db.prepare(`UPDATE transactions SET portfolio_id=?, type=?, date=?, symbol=?, quantity=?, price=?, amount=?, fees=?, taxes=?, currency=?, fx_rate=?, note=? WHERE id=?`)
-    .run(t.portfolio_id, t.type, t.date, t.symbol, t.quantity, t.price, t.amount, t.fees, t.taxes, t.currency, t.fx_rate, t.note, Number(id));
+  db.prepare(`UPDATE transactions SET portfolio_id=?, type=?, date=?, symbol=?, quantity=?, price=?, amount=?, fees=?, taxes=?, currency=?, fx_rate=?, note=?, transfer=? WHERE id=?`)
+    .run(t.portfolio_id, t.type, t.date, t.symbol, t.quantity, t.price, t.amount, t.fees, t.taxes, t.currency, t.fx_rate, t.note, t.transfer, Number(id));
   bumpVersion();
   return { ok: true };
 });
@@ -682,8 +683,8 @@ route('POST', '/api/import/commit', async (req) => {
 route('GET', '/api/export/transactions.csv', (req, p, q) => {
   const rows = db.prepare(`SELECT t.*, p.name AS portfolio, a.isin, COALESCE(a.user_name, a.name) AS name FROM transactions t
     JOIN portfolios p ON p.id = t.portfolio_id LEFT JOIN assets a ON a.symbol = t.symbol ORDER BY t.date, t.id`).all();
-  const out = [['date', 'type', 'symbol', 'isin', 'name', 'quantity', 'price', 'amount', 'fees', 'taxes', 'currency', 'portfolio', 'note']];
-  for (const r of rows) out.push([r.date, r.type, r.symbol, r.isin, r.name, r.quantity, r.price, r.amount, r.fees, r.taxes, r.currency, r.portfolio, r.note]);
+  const out = [['date', 'type', 'symbol', 'isin', 'name', 'quantity', 'price', 'amount', 'fees', 'taxes', 'currency', 'portfolio', 'note', 'transfer']];
+  for (const r of rows) out.push([r.date, r.type, r.symbol, r.isin, r.name, r.quantity, r.price, r.amount, r.fees, r.taxes, r.currency, r.portfolio, r.note, r.transfer]);
   return { __raw: toCSV(out), type: 'text/csv; charset=utf-8', file: 'transacciones.csv' };
 });
 route('GET', '/api/backup', () => {
@@ -719,8 +720,8 @@ route('POST', '/api/restore', async (req) => {
     }
     for (const r of b.manualPrices || []) db.prepare('INSERT OR REPLACE INTO prices(symbol, date, close) VALUES (?, ?, ?)').run(r.symbol, r.date, r.close);
     for (const t of b.transactions) {
-      db.prepare(`INSERT INTO transactions(id, portfolio_id, type, date, symbol, quantity, price, amount, fees, taxes, currency, fx_rate, note, created_at, ext_id)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(t.id, t.portfolio_id, t.type, t.date, t.symbol, t.quantity, t.price, t.amount, t.fees, t.taxes, t.currency, t.fx_rate, t.note, t.created_at, t.ext_id ?? null);
+      db.prepare(`INSERT INTO transactions(id, portfolio_id, type, date, symbol, quantity, price, amount, fees, taxes, currency, fx_rate, note, created_at, ext_id, transfer)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(t.id, t.portfolio_id, t.type, t.date, t.symbol, t.quantity, t.price, t.amount, t.fees, t.taxes, t.currency, t.fx_rate, t.note, t.created_at, t.ext_id ?? null, t.transfer ?? null);
     }
     for (const w of b.watchlist || []) db.prepare('INSERT OR IGNORE INTO watchlist(symbol, added_at) VALUES (?, ?)').run(w.symbol, w.added_at);
     for (const t of b.targets || []) db.prepare('INSERT INTO targets(key, weight) VALUES (?, ?)').run(t.key, t.weight);

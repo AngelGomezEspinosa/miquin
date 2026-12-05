@@ -51,7 +51,7 @@ export default async function settings(el, params, stale) {
     <div class="grid g2" style="margin-top:18px">
       <div class="card"><div class="card-head"><h3>Importar transacciones (CSV)</h3><a class="btn sm" href="#/connect">Conectar Trade Republic / MyInvestor</a></div>
         <p class="muted small">Columnas reconocidas (ES/EN): <code>fecha, tipo, símbolo/ticker, isin, nombre, cantidad, precio, comisión, impuestos, importe, divisa, cartera, nota</code>.
-        Tipos: compra, venta, dividendo, depósito, retirada, comisión, impuesto, interés. Si solo hay ISIN se busca el ticker automáticamente.</p>
+        Tipos: compra, venta, dividendo, depósito, retirada, comisión, impuesto, interés, traspaso entrada, traspaso salida. Si solo hay ISIN se busca el ticker automáticamente.</p>
         <div class="row"><input type="file" id="csvFile" accept=".csv,.txt,text/csv" style="flex:1"><button class="btn" id="csvTpl">Descargar plantilla</button></div>
         <textarea id="csvText" rows="5" placeholder="…o pega aquí el contenido CSV" style="margin-top:10px;font-family:monospace;font-size:12px"></textarea>
         <div class="row" style="margin-top:10px;justify-content:flex-end"><button class="btn primary" id="csvPrev">Previsualizar</button></div>

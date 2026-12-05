@@ -183,4 +183,6 @@ if (!db.prepare('SELECT 1 FROM portfolios LIMIT 1').get()) {
 // Schema upgrades for databases created by earlier versions.
 try { db.exec('ALTER TABLE assets ADD COLUMN notes TEXT'); } catch { /* already present */ }
 try { db.exec('ALTER TABLE transactions ADD COLUMN ext_id TEXT'); } catch { /* already present */ }
+// 'out' / 'in': fund transfer (traspaso), which defers the gain to the destination fund.
+try { db.exec('ALTER TABLE transactions ADD COLUMN transfer TEXT'); } catch { /* already present */ }
 db.exec('CREATE INDEX IF NOT EXISTS idx_tx_ext ON transactions(ext_id)');

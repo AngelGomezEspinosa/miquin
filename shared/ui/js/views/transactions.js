@@ -37,7 +37,7 @@ export default async function transactions(el, params, stale) {
         const total = r.type === 'buy' ? r.quantity * r.price + r.fees + r.taxes : r.type === 'sell' ? r.quantity * r.price - r.fees - r.taxes : (r.amount || 0) - (['dividend', 'interest'].includes(r.type) ? r.taxes || 0 : 0);
         const pf = pfName[r.portfolio_id];
         return `<tr class="click" data-id="${r.id}"><td><input type="checkbox" data-sel="${r.id}" ${selected.has(r.id) ? 'checked' : ''}></td>
-          <td class="nowrap">${fdate(r.date)}</td><td><span class="badge ${r.type}">${TX_LABEL[r.type]}</span></td>
+          <td class="nowrap">${fdate(r.date)}</td><td><span class="badge ${r.type}">${TX_LABEL[r.type]}</span>${r.transfer ? ' <span class="badge" title="Traspaso entre fondos">traspaso</span>' : ''}</td>
           <td>${r.symbol ? assetCell(r.symbol, r.asset_name || r.symbol) : `<span class="muted">${esc(r.note || '—')}</span>`}</td>
           <td><span class="chip small"><span class="dot" style="background:${pf?.color}"></span>${esc(pf?.name || '')}</span></td>
           <td class="r">${trade ? num(r.quantity, 6) : ''}</td><td class="r">${trade ? money(r.price, r.currency) : ''}</td>

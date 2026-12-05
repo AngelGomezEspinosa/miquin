@@ -50,6 +50,7 @@ const HEADERS = {
   portfolio: ['portfolio', 'cartera', 'depot', 'account', 'cuenta'],
   note: ['note', 'nota', 'notas', 'notes', 'comentario', 'description', 'descripción'],
   status: ['estado', 'status', 'estado de la orden'],
+  transfer: ['transfer', 'traspaso'],
 };
 
 const TYPES = {
@@ -133,6 +134,8 @@ export function mapTransactions(rows) {
       currency: get(r, 'currency').toUpperCase() || null,
       portfolio: get(r, 'portfolio') || null,
       note: get(r, 'note') || null,
+      // Fund transfers (traspasos): from the type text ("traspaso salida") or a transfer column (in/out).
+      transfer: (type === 'buy' || type === 'sell') && (/traspaso/.test(rawType) || /^(in|out|entrada|salida|s[ií]|yes|true|1)$/i.test(get(r, 'transfer'))) ? (type === 'sell' ? 'out' : 'in') : null,
     };
     const errs = [];
     if (!row.date) errs.push('fecha');

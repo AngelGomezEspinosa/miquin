@@ -45,6 +45,11 @@ export default async function reports(el, params, stale) {
         </tbody></table></div>` : '<div class="empty small">Sin ventas este año</div>'}</div>
       ${fifo[year]?.blocked > 0.005 ? `<div class="card" style="margin-top:18px;border-color:var(--amber)"><b>Pérdidas no computables este año: ${money(fifo[year].blocked)}</b>
         <p class="small muted" style="margin:6px 0 0">Recompraste los mismos valores dentro de los 2 meses anteriores o posteriores a venderlos con pérdida (1 año en fondos no cotizados). Esas pérdidas no se pueden declarar ahora: se suman a las acciones recompradas y se computarán cuando las vendas.</p></div>` : ''}
+      ${(() => { const trs = T.transfers.filter((x) => x.date.startsWith(year)); return trs.length ? `<div class="card" style="margin-top:18px"><div class="card-head"><h3>Traspasos ${year}</h3><span class="muted small">No tributan: la plusvalía se difiere al fondo de destino</span></div>
+        <div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Desde</th><th>Hacia</th><th class="r">Valor traspasado</th><th class="r">Coste que se hereda</th><th class="r">Plusvalía diferida</th></tr></thead><tbody>
+        ${trs.map((x) => `<tr><td class="nowrap">${fdate(x.date)}</td><td>${assetCell(x.symbol, names[x.symbol] || x.symbol)}</td><td>${x.to.length ? x.to.map((d) => esc(names[d.symbol] || d.symbol)).join(', ') : '<span class="neg small">sin destino</span>'}</td>
+          <td class="r">${money(x.valueBase)}</td><td class="r">${money(x.costBase)}</td><td class="r ${cls(x.valueBase - x.costBase)}">${money(x.valueBase - x.costBase, null, { sign: true })}</td></tr>`).join('')}
+        </tbody></table></div></div>` : ''; })()}
       <div class="card" style="margin-top:18px"><div class="card-head"><h3>Dividendos ${year}</h3><span class="muted small">${divs.length} pagos</span></div>
         ${divs.length ? `<div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Activo</th><th class="r">Bruto</th><th class="r">Retención</th><th class="r">Neto</th></tr></thead><tbody>
         ${divs.map((e) => `<tr><td>${fdate(e.date)}</td><td>${assetCell(e.symbol, names[e.symbol] || e.symbol)}</td><td class="r">${money(e.grossBase)}</td><td class="r muted">${money(e.taxesBase)}</td><td class="r">${money(e.netBase)}${e.synthetic ? ' <span class="badge">auto</span>' : ''}</td></tr>`).join('')}

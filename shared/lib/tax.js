@@ -4,6 +4,9 @@
 // Two-month rule (art. 33.5.f/g LIRPF): a loss is not computable when homogeneous securities were bought
 // within two months before or after the sale (one year for unlisted ones such as mutual funds). The blocked
 // loss moves to the repurchased shares and is computed when those are sold.
+//
+// Fund transfers (traspasos, art. 94 LIRPF): moving money between mutual funds does not realize the gain.
+// The lots leaving the source fund (with their purchase dates and costs) become the lots of the destination.
 
 /** Window of the anti-wash rule by asset type, in months; null when it does not apply (crypto, other assets). */
 export const washMonths = (type) => (type === 'FUND' ? 12 : ['STOCK', 'ETF', 'BOND'].includes(type) ? 2 : null);
@@ -36,13 +39,18 @@ export function computeTax({ norm, fx, assets }) {
   }
   const buyById = new Map([...buys.values()].flat().map((b) => [b.id, b]));
   const pendingDeferred = new Map(); // buy id -> loss to attach when that lot is created
+  // Lots that left a fund in a transfer and wait for the destination purchase, oldest first.
+  const pool = []; // { date, costBase, deferredBase, value, out }
+  const transfers = []; // one per outgoing transfer
 
   for (const t of norm) {
     if ((t.type !== 'buy' && t.type !== 'sell') || !t.symbol || !(t.q > 0)) continue;
     const r = t.fx_rate || fx(t.currency, t.date);
     const k = keyOf(t.symbol);
     if (t.type === 'buy') {
-      queue(k).push({ txId: t.id, date: t.date, qty: t.q, costBase: (t.q * t.p + t.fees + t.taxes) * r, deferredBase: pendingDeferred.get(t.id) || 0, pid: t.portfolio_id });
+      const totalBase = (t.q * t.p + t.fees + t.taxes) * r;
+      if (t.transfer === 'in') { receiveTransfer(t, k, totalBase, queue(k), pool, warnings); continue; }
+      queue(k).push({ txId: t.id, date: t.date, qty: t.q, costBase: totalBase, deferredBase: pendingDeferred.get(t.id) || 0, pid: t.portfolio_id });
       continue;
     }
     const q = queue(k);
@@ -62,6 +70,13 @@ export function computeTax({ norm, fx, assets }) {
     const transmissionBase = t.q * t.p * r;
     const feesBase = (t.fees + t.taxes) * r;
     const proceedsBase = transmissionBase - feesBase;
+    if (t.transfer === 'out') {
+      const tr = { id: t.id, date: t.date, symbol: t.symbol, portfolioId: t.portfolio_id, quantity: t.q, valueBase: proceedsBase, costBase, pendingValue: proceedsBase, to: [] };
+      for (const u of used) pool.push({ date: u.date, costBase: u.costBase, deferredBase: u.deferredBase, value: proceedsBase * (u.qty / t.q), out: tr });
+      transfers.push(tr);
+      if (typeOf(t.symbol) !== 'FUND') warnings.push(`Traspaso de ${t.symbol} el ${t.date}: solo los fondos de inversión (no ETFs ni acciones) pueden traspasarse sin tributar`);
+      continue;
+    }
     // Losses deferred by earlier sales are computed now, with these shares.
     const rawGain = proceedsBase - costBase - deferredApplied;
     const sale = {
@@ -87,6 +102,7 @@ export function computeTax({ norm, fx, assets }) {
 
   const open = [];
   for (const [key, q] of lots) for (const l of q) if (l.qty > 1e-9) open.push({ key, ...l });
+  for (const tr of transfers) if (tr.pendingValue > 0.01) warnings.push(`Traspaso saliente de ${tr.symbol} el ${tr.date} sin traspaso entrante que lo reciba (marca la compra del fondo de destino como traspaso)`);
 
   return {
     method: 'FIFO',
@@ -94,8 +110,34 @@ export function computeTax({ norm, fx, assets }) {
     years: Object.values(years).sort((a, b) => (a.year < b.year ? 1 : -1)),
     openLots: open,
     pendingBlocked: open.reduce((s, l) => s + l.deferredBase, 0),
+    transfers: transfers.sort((a, b) => (a.date < b.date ? 1 : -1)),
     warnings,
   };
+}
+
+/** Destination purchase of a transfer: takes lots from the pool up to its value, keeping their dates and costs. */
+function receiveTransfer(t, key, totalBase, queue, pool, warnings) {
+  let need = totalBase;
+  const add = (date, value, costBase, deferredBase, from) => {
+    queue.push({ txId: t.id, date, qty: t.q * (value / totalBase), costBase, deferredBase, pid: t.portfolio_id, transferredFrom: from });
+  };
+  while (need > 1e-6 && pool.length) {
+    const piece = pool[0];
+    const use = Math.min(need, piece.value);
+    const f = use / piece.value;
+    add(piece.date, use, piece.costBase * f, piece.deferredBase * f, piece.out.symbol);
+    const link = piece.out.to.find((x) => x.id === t.id);
+    if (link) link.valueBase += use; else piece.out.to.push({ id: t.id, date: t.date, symbol: t.symbol, valueBase: use });
+    piece.out.pendingValue -= use;
+    piece.value -= use; piece.costBase -= piece.costBase * f; piece.deferredBase -= piece.deferredBase * f;
+    need -= use;
+    if (piece.value <= 1e-6) pool.shift();
+  }
+  // Any amount above what was transferred is new money, bought on this date.
+  if (need > 1e-6) {
+    if (need > totalBase - 1e-6) warnings.push(`Traspaso entrante a ${t.symbol} el ${t.date} sin traspaso saliente previo: se trata como una compra normal`);
+    add(t.date, need, need, 0, null);
+  }
 }
 
 /** Blocks the part of a loss covered by repurchases inside the window; returns what was blocked. */
