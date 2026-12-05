@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>miquin</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='black'/><text x='16' y='22' font-family='monospace' font-size='18' fill='white' text-anchor='middle'>q</text></svg>">
+  <link rel="stylesheet" href="/css/app.css">
+  <script>try { const t = localStorage.getItem('miquin.theme'); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
+  <script src="/vendor/chart.js"></script>
+</head>
+<body>
+  <header class="topnav">
+    <div class="topnav-inner">
+      <a class="wordmark" href="#/">miquin</a>
+      <div class="search-wrap" id="globalSearch"></div>
+      <nav class="navlinks" id="nav">
+        <a href="#/" data-route="" title="Inversiones"><svg class="ic"><use href="/vendor/icons.svg#chart-line"/></svg><span class="lbl">Inversiones</span></a>
+        <a href="#/analysis" data-route="analysis" class="hide-m" title="Análisis"><svg class="ic"><use href="/vendor/icons.svg#chart-pie"/></svg><span class="lbl">Análisis</span></a>
+        <a href="#/dividends" data-route="dividends" class="hide-m" title="Dividendos"><svg class="ic"><use href="/vendor/icons.svg#coins"/></svg><span class="lbl">Dividendos</span></a>
+        <a href="#/networth" data-route="networth" class="hide-m" title="Patrimonio"><svg class="ic"><use href="/vendor/icons.svg#landmark"/></svg><span class="lbl">Patrimonio</span></a>
+        <a href="#/planning" data-route="planning" class="hide-m" title="Planificación"><svg class="ic"><use href="/vendor/icons.svg#target"/></svg><span class="lbl">Planificación</span></a>
+        <a href="#/dca" data-route="dca" class="hide-m" title="Próxima aportación"><svg class="ic"><use href="/vendor/icons.svg#piggy-bank"/></svg><span class="lbl">Aportación</span></a>
+        <a href="#/ai" data-route="ai" class="hide-m" title="Asistente IA"><svg class="ic"><use href="/vendor/icons.svg#sparkles"/></svg><span class="lbl">IA</span></a>
+        <a href="#/watchlist" data-route="watchlist" class="hide-m" title="Watchlist"><svg class="ic"><use href="/vendor/icons.svg#star"/></svg><span class="lbl">Watchlist</span></a>
+        <div style="position:relative"><button class="nav-btn" id="bellBtn" title="Notificaciones"><svg class="ic"><use href="/vendor/icons.svg#bell"/></svg></button></div>
+        <div style="position:relative"><button class="avatar-btn" id="avatarBtn" title="Cuenta">M</button></div>
+      </nav>
+    </div>
+  </header>
+  <main id="view"></main>
+  <nav class="bottomnav" id="bottomnav">
+    <a href="#/" data-route=""><svg class="ic"><use href="/vendor/icons.svg#house"/></svg>Inicio</a>
+    <a href="#/analysis" data-route="analysis"><svg class="ic"><use href="/vendor/icons.svg#chart-pie"/></svg>Análisis</a>
+    <a href="#/dividends" data-route="dividends"><svg class="ic"><use href="/vendor/icons.svg#coins"/></svg>Dividendos</a>
+    <a href="#/ai" data-route="ai"><svg class="ic"><use href="/vendor/icons.svg#sparkles"/></svg>IA</a>
+    <a href="#/networth" data-route="networth"><svg class="ic"><use href="/vendor/icons.svg#landmark"/></svg>Patrimonio</a>
+  </nav>
+  <div id="modalRoot"></div>
+  <div id="toasts"></div>
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

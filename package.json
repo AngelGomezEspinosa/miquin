@@ -1,0 +1,22 @@
+{
+  "name": "miquin",
+  "version": "1.0.0",
+  "description": "Gestor local de inversiones estilo getquin con todas las funciones premium",
+  "type": "module",
+  "main": "web/server.js",
+  "imports": {
+    "#platform": "./web/lib/platform.js",
+    "#connectors": "./web/lib/connectors.js"
+  },
+  "scripts": {
+    "start": "node --no-warnings web/server.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.132.1",
+    "@fontsource/dm-mono": "^5.3.0",
+    "@fontsource/inter": "^5.3.0",
+    "chart.js": "^4.4.0",
+    "lucide-static": "^1.54.0",
+    "puppeteer-core": "^25.13.0"
+  }
+}

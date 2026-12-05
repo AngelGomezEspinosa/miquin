@@ -1,0 +1,37 @@
+# ---- Datos personales (NUNCA subir) ----
+# Base de datos, logos, capturas de brokers y sesiones de Trade Republic
+data/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+tr_session_*.txt
+*-captura-*.json
+*.csv
+.env
+.env.*
+
+# ---- Dependencias y toolchain local ----
+node_modules/
+.venv-tr/
+.venv*/
+.toolchain/
+
+# ---- Versión Android (no se sube) ----
+android/
+capacitor.config.json
+
+# ---- Builds y artefactos generados ----
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# ---- Python / logs / SO ----
+__pycache__/
+*.pyc
+*.log
+.DS_Store
+Thumbs.db
